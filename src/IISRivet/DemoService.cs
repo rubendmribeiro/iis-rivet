@@ -1,0 +1,169 @@
+namespace IISRivet;
+
+internal sealed class DemoService : IIisService, IJobService
+{
+    private readonly List<SiteInfo> sites =
+    [
+        new(1, "Portal interno", "PortalPool", @"C:\sites\portal", true, ServerState.Running,
+            [new("https", "*", 443, "portal.exemplo.test", 1, new("My", [21, 33, 54], "Certificado de demonstração"))]),
+        new(2, "API de produção", "ApiPool", @"C:\sites\api", true, ServerState.Running,
+            [new("http", "*", 8080, "api.exemplo.test")]),
+        new(3, "Pré-produção", "StagingPool", @"C:\sites\staging", false, ServerState.Stopped,
+            [new("http", "*", 8081, "staging.exemplo.test")]),
+        new(4, "Documentação", "DocsPool", @"C:\sites\docs", true, ServerState.Running,
+            [new("http", "*", 80, "docs.exemplo.test")])
+    ];
+    private readonly List<PoolInfo> pools =
+    [
+        new("PortalPool", "", ServerState.Running, 1),
+        new("ApiPool", "", ServerState.Running, 1),
+        new("StagingPool", "v4.0", ServerState.Stopped, 1),
+        new("DocsPool", "", ServerState.Running, 1)
+    ];
+    private readonly List<JobInfo> jobs =
+    [
+        NewJob(new("Sincronizar alertas",
+            new HttpJob(1, "https://portal.exemplo.test/jobs/alerts/run", "POST", "X-Job-Token", "PORTAL_JOBS_TOKEN"),
+            JobFrequency.Interval, default, DayOfWeek.Monday, 5, JobAccount.LocalService, "HTTP-1-demo"), true)
+    ];
+    private readonly Dictionary<string, List<VariableInfo>> variables = new()
+    {
+        ["PortalPool"] = [new("ASPNETCORE_ENVIRONMENT", "Production"), new("PORTAL_REGION", "pt")]
+    };
+    private readonly Dictionary<string, RecycleSettings> recycling = new()
+    {
+        ["PortalPool"] = new(TimeSpan.Zero, [TimeSpan.FromHours(3)])
+    };
+    private long nextId = 5;
+
+    public IReadOnlyList<SiteInfo> Sites() => sites.ToArray();
+    public IReadOnlyList<PoolInfo> Pools() => pools.Select(pool =>
+        pool with { Sites = sites.Count(site => site.Pool == pool.Name) }).ToArray();
+    public IReadOnlyList<JobInfo> List() => jobs.ToArray();
+    public IReadOnlyList<CertificateInfo> Certificates() => [new("My", [21, 33, 54], "Certificado de demonstração")];
+
+    public void SaveSite(long? id, SiteInput input)
+    {
+        var index = id is null ? -1 : SiteIndex(id.Value);
+        if (sites.Any(site => site.Id != id && string.Equals(site.Name, input.Name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Já existe um site com esse nome.");
+        if (index >= 0)
+        {
+            sites[index] = sites[index] with { Name = input.Name, Directory = input.Directory,
+                Pool = input.Pool, AutoStart = input.AutoStart };
+            return;
+        }
+        var pool = input.Pool;
+        var binding = input.InitialBinding ?? throw new InvalidOperationException("Indique o binding inicial.");
+        CheckBinding(null, null, binding);
+        if (pool.Length == 0)
+        {
+            AddPool(input.Name, false);
+            pool = input.Name;
+        }
+        sites.Add(new SiteInfo(nextId++, input.Name, pool, input.Directory, input.AutoStart,
+            input.AutoStart ? ServerState.Running : ServerState.Stopped, [binding]));
+    }
+
+    public void DeleteSite(long id) => sites.RemoveAt(SiteIndex(id));
+
+    public void SetSiteRunning(long id, bool running)
+    {
+        var index = SiteIndex(id);
+        sites[index] = sites[index] with { State = running ? ServerState.Running : ServerState.Stopped };
+    }
+
+    public void SaveBinding(long id, BindingInfo? previous, BindingInfo? input)
+    {
+        var siteIndex = SiteIndex(id);
+        var site = sites[siteIndex];
+        var bindings = site.Bindings.ToList();
+        if (previous is not null) bindings.Remove(previous);
+        if (input is not null)
+        {
+            CheckBinding(id, previous, input);
+            bindings.Add(input);
+        }
+        if (bindings.Count == 0) throw new InvalidOperationException("O site deve manter pelo menos um binding.");
+        sites[siteIndex] = site with { Bindings = bindings };
+    }
+
+    public void AddPool(string name, bool managed)
+    {
+        if (pools.Any(pool => string.Equals(pool.Name, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Já existe um pool com esse nome.");
+        pools.Add(new PoolInfo(name, managed ? "v4.0" : "", ServerState.Running, 0));
+    }
+
+    public void SetPoolRunning(string name, bool running)
+    {
+        var index = PoolIndex(name);
+        pools[index] = pools[index] with { State = running ? ServerState.Running : ServerState.Stopped };
+    }
+
+    public RecycleOutcome RecyclePool(string name)
+    {
+        if (!pools[PoolIndex(name)].State.Running()) throw new InvalidOperationException("O pool está parado.");
+        return RecycleOutcome.Replaced;
+    }
+
+    public IReadOnlyList<VariableInfo> Variables(string name) =>
+        variables.TryGetValue(name, out var entries) ? entries.ToArray() : [];
+
+    public void SaveVariable(string pool, VariableInfo? previous, VariableInfo? input)
+    {
+        var entries = Variables(pool).ToList();
+        if (previous is not null) entries.Remove(previous);
+        if (input is not null)
+        {
+            if (entries.Any(item => string.Equals(item.Name, input.Name, StringComparison.OrdinalIgnoreCase)))
+                throw new InvalidOperationException("Já existe uma variável com esse nome no pool.");
+            entries.Add(input);
+        }
+        variables[pool] = entries;
+    }
+
+    public RecycleSettings Recycling(string pool) => recycling.TryGetValue(pool, out var value)
+        ? value : new(TimeSpan.FromMinutes(1740), []);
+
+    public void SaveRecycling(string pool, RecycleSettings settings) => recycling[pool] = settings;
+
+    public void Save(JobInput input, bool edit)
+    {
+        if (edit)
+        {
+            var index = JobIndex(input.Key);
+            jobs[index] = NewJob(input, jobs[index].Enabled);
+            return;
+        }
+        input = input with { TaskKey = $"HTTP-{input.Http.SiteId}-{Guid.NewGuid():N}" };
+        jobs.Add(NewJob(input, true));
+    }
+
+    public void Execute(string name, JobOperation operation)
+    {
+        var index = JobIndex(name);
+        switch (operation)
+        {
+            case JobOperation.Delete: jobs.RemoveAt(index); break;
+            case JobOperation.Run: jobs[index] = jobs[index] with { Last = DateTime.Now, Result = 0 }; break;
+            case JobOperation.Disable: jobs[index] = jobs[index] with { Enabled = false, Next = null }; break;
+            case JobOperation.Enable: jobs[index] = NewJob(jobs[index].Input!, true); break;
+        }
+    }
+
+    private void CheckBinding(long? id, BindingInfo? previous, BindingInfo input)
+    {
+        if (sites.Any(site => site.Bindings.Any(binding => (site.Id != id || binding != previous)
+            && binding.Protocol == input.Protocol && string.Equals(binding.Information, input.Information,
+                StringComparison.OrdinalIgnoreCase))))
+            throw new InvalidOperationException("Este binding já está em uso.");
+    }
+
+    private static JobInfo NewJob(JobInput input, bool enabled) => new(input.Name, input.Http.Url, Rules.Schedule(input),
+        enabled, false, enabled ? DateTime.Now.AddHours(10) : null, null, 0x41303, input,
+        input.Http.SiteId, input.Key);
+    private int SiteIndex(long id) => sites.FindIndex(site => site.Id == id);
+    private int PoolIndex(string name) => pools.FindIndex(pool => pool.Name == name);
+    private int JobIndex(string name) => jobs.FindIndex(job => job.Key == name);
+}

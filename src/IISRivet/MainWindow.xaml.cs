@@ -1,0 +1,478 @@
+using System.Globalization;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Threading;
+
+namespace IISRivet;
+
+public partial class MainWindow : Window
+{
+    private enum Page { Sites, Pools, Settings }
+    private readonly IIisService iis;
+    private readonly IJobService scheduler;
+    private readonly bool demo;
+    private readonly DispatcherTimer toastTimer = new() { Interval = TimeSpan.FromSeconds(4) };
+    private UiPreferences preferences;
+    private Page page;
+    private bool ready;
+    private bool loading;
+    private bool searchOpen;
+    private IReadOnlyList<SiteInfo> sites = [];
+    private IReadOnlyList<PoolInfo> pools = [];
+    private IReadOnlyList<JobInfo> jobs = [];
+    private string? sitesError;
+    private string? poolsError;
+    private string? jobsError;
+
+    internal MainWindow(IIisService iis, IJobService scheduler, bool demo, UiPreferences? initial = null)
+    {
+        this.iis = iis;
+        this.scheduler = scheduler;
+        this.demo = demo;
+        preferences = initial ?? (demo ? new UiPreferences() : UiPreferences.Load());
+        preferences.Apply();
+        InitializeComponent();
+        toastTimer.Tick += (_, _) => { toastTimer.Stop(); Feedback.Visibility = Visibility.Collapsed; };
+        Closed += (_, _) => toastTimer.Stop();
+        DemoBadge.Visibility = demo ? Visibility.Visible : Visibility.Collapsed;
+        StateChanged += (_, _) => MaximizeIcon.NameOfIcon = WindowState == WindowState.Maximized ? "square-2-stack" : "stop";
+        PreviewKeyDown += (_, key) =>
+        {
+            if (key.Key == Key.F5 && page != Page.Settings)
+            {
+                key.Handled = true;
+                _ = Refresh();
+            }
+            if (key.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && page != Page.Settings)
+            {
+                key.Handled = true;
+                SetSearch(true);
+            }
+            if (key.Key == Key.Escape && searchOpen) { key.Handled = true; SetSearch(false); }
+        };
+        ready = true;
+        RenderPage();
+        Loaded += async (_, _) =>
+        {
+            if (!demo) _ = CheckUpdates();
+            await Refresh();
+        };
+    }
+
+    private async Task Refresh()
+    {
+        if (loading) return;
+        loading = true;
+        PageButtons.IsEnabled = false;
+        Table.IsEnabled = false;
+        try
+        {
+            var a = Read(iis.Sites);
+            var b = Read(iis.Pools);
+            var c = Read(scheduler.List);
+            await Task.WhenAll(a, b, c);
+            (sites, sitesError) = (a.Result.Value ?? [], a.Result.Error);
+            (pools, poolsError) = (b.Result.Value ?? [], b.Result.Error);
+            (jobs, jobsError) = (c.Result.Value ?? [], c.Result.Error);
+        }
+        finally
+        {
+            loading = false;
+            PageButtons.IsEnabled = true;
+            Table.IsEnabled = true;
+        }
+        RenderPage();
+    }
+
+    private Task<(T? Value, string? Error)> Read<T>(Func<T> read) =>
+        demo ? Task.FromResult(TryRead(read)) : Task.Run(() => TryRead(read));
+
+    private static (T? Value, string? Error) TryRead<T>(Func<T> read)
+    {
+        try { return (read(), null); }
+        catch (Exception error) { return (default, ErrorText(error)); }
+    }
+
+    private async Task Change(Action action)
+    {
+        if (loading) return;
+        loading = true;
+        Feedback.Visibility = Visibility.Collapsed;
+        PageButtons.IsEnabled = false;
+        Table.IsEnabled = false;
+        var result = await Read(() => { action(); return true; });
+        loading = false;
+        PageButtons.IsEnabled = true;
+        Table.IsEnabled = true;
+        await Refresh();
+        if (result.Error is not null) Toast(result.Error, true);
+    }
+
+    private void Navigate(Page destination)
+    {
+        if (page == destination) return;
+        page = destination;
+        Feedback.Visibility = Visibility.Collapsed;
+        SetSearch(false);
+        RenderPage();
+    }
+
+    private void RenderPage()
+    {
+        if (!ready) return;
+        Language = System.Windows.Markup.XmlLanguage.GetLanguage(preferences.Language);
+        DemoLabel.Text = T("Demonstração");
+        Label(MinimizeButton, T("Minimizar"));
+        Label(MaximizeButton, T("Maximizar ou restaurar"));
+        Label(CloseButton, T("Fechar"));
+        Label(CaptionUpdate, T("Atualização disponível"));
+        Navigation.Children.Clear();
+        NavigationBottom.Children.Clear();
+        AddNavigation(Navigation, Page.Sites, "Sites", "globe-alt");
+        AddNavigation(Navigation, Page.Pools, "Application Pools", "server-stack");
+        AddNavigation(NavigationBottom, Page.Settings, "Definições", "cog-6-tooth");
+        PageTitle.Text = page switch { Page.Sites => T("Sites"), Page.Pools => T("Application Pools"), _ => T("Definições") };
+        var settings = page == Page.Settings;
+        SearchBox.Visibility = Table.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        Settings.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+        PageButtons.Children.Clear();
+        if (settings) { RenderSettings(); return; }
+
+        FilterHint.Text = page == Page.Sites ? T("Pesquisar sites") : T("Pesquisar pools");
+        AutomationProperties.SetName(FilterText, FilterHint.Text);
+        PageButtons.Children.Add(ToolbarIcon(T("Pesquisar"), "magnifying-glass", () => SetSearch(!searchOpen)));
+        PageButtons.Children.Add(ToolbarIcon(T("Atualizar"), "arrow-path", async () => await Refresh()));
+        var create = page == Page.Sites
+            ? ToolbarIcon(T("Novo site"), "plus", async () =>
+            {
+                if (Editors.Site(this, iis, null, pools, out _)) await Refresh();
+            })
+            : ToolbarIcon(T("Novo pool"), "plus", async () =>
+            {
+                if (Editors.Pool(this, iis, out _)) await Refresh();
+            });
+        create.Style = StyleFor("Primary");
+        create.IsEnabled = page == Page.Sites ? sitesError is null && poolsError is null : poolsError is null;
+        PageButtons.Children.Add(create);
+        RenderRows();
+    }
+
+    private void AddNavigation(Panel panel, Page destination, string title, string icon)
+    {
+        var active = destination == page;
+        var button = ActionButton(T(title), icon, "Navigation", () => Navigate(destination));
+        if (active)
+        {
+            button.Background = Brush("Hover");
+            button.Foreground = Brush("Text");
+            AutomationProperties.SetHelpText(button, T("Página atual"));
+        }
+        panel.Children.Add(button);
+    }
+
+    private void RenderRows()
+    {
+        if (!ready || page == Page.Settings) return;
+        TableRows.Children.Clear();
+        FilterHint.Visibility = FilterText.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var filter = FilterText.Text.Trim();
+        var header = RowGrid();
+        header.Margin = new Thickness(12, 8, 12, 8);
+        var name = Txt(T("Nome"), 11, "Muted", true);
+        name.Margin = new Thickness(3, 0, 0, 0);
+        Put(header, name, 0);
+        Put(header, Txt(page == Page.Sites ? T("Binding") : "Runtime", 11, "Muted", true), 1);
+        Put(header, Txt(T("Estado"), 11, "Muted", true), 2);
+        ColumnHead.Content = header;
+        if (page == Page.Sites)
+        {
+            foreach (var site in sites.Where(site => Matches(filter, site.Name, site.Pool)
+                         || site.Bindings.Any(binding => Matches(filter, binding.Information))))
+            {
+                var binding = site.Bindings.FirstOrDefault(item => item.Protocol is "http" or "https") ?? site.Bindings.FirstOrDefault();
+                var endpoint = binding switch
+                {
+                    null => "–",
+                    { Port: 0 } => binding.Label,
+                    _ => $"{binding.Protocol}://{(binding.Host.Length == 0 ? binding.Address : binding.Host)}:{binding.Port}"
+                };
+                AddRow(site.Name, endpoint, site.State, "globe-alt", () => ResourceWindow.Site(this, iis, scheduler, site),
+                    async () =>
+                    {
+                        if (site.State.Running() && !Ask(T("Parar site"), Format("Parar «{0}»?", site.Name))) return;
+                        await Change(() => iis.SetSiteRunning(site.Id, !site.State.Running()));
+                    });
+            }
+        }
+        else
+        {
+            foreach (var pool in pools.Where(pool => Matches(filter, pool.Name)))
+            {
+                AddRow(pool.Name, pool.Runtime.Length == 0 ? T("Sem CLR") : $".NET CLR {pool.Runtime}", pool.State, "server-stack",
+                    () => ResourceWindow.Pool(this, iis, pool), async () =>
+                    {
+                        if (pool.State.Running() && !Ask(T("Parar pool"), Format("Parar «{0}»? As aplicações deste pool são afetadas.", pool.Name))) return;
+                        await Change(() => iis.SetPoolRunning(pool.Name, !pool.State.Running()));
+                    });
+            }
+        }
+        if (TableRows.Children.Count == 0)
+        {
+            var text = (page == Page.Sites ? sitesError : poolsError)
+                ?? T(filter.Length > 0 ? "Sem resultados." : page == Page.Sites ? "Sem sites configurados." : "Sem application pools.");
+            var empty = Txt(text, 13, "Muted");
+            empty.Margin = new Thickness(13, 16, 13, 16);
+            TableRows.Children.Add(empty);
+        }
+    }
+
+    private void AddRow(string title, string value, ServerState state, string icon, Action details, Action power)
+    {
+        if (TableRows.Children.Count > 0)
+        {
+            var divider = Line();
+            divider.Margin = new Thickness(10, 0, 10, 0);
+            TableRows.Children.Add(divider);
+        }
+        var grid = RowGrid();
+        grid.Margin = new Thickness(10, 2, 10, 2);
+        var rowName = ActionButton(title, icon, "RowTitle", details);
+        rowName.HorizontalContentAlignment = HorizontalAlignment.Left;
+        rowName.Foreground = Brush("Text");
+        rowName.Padding = new Thickness(5, 0, 7, 0);
+        Put(grid, rowName, 0);
+        var address = Txt(value, 12, "Muted", false, false);
+        address.FontFamily = (FontFamily)FindResource("MonoFont");
+        address.Margin = new Thickness(0, 0, 8, 0);
+        Put(grid, address, 1);
+        var status = StatusDot(state);
+        status.Margin = new Thickness(10, 0, 0, 0);
+        Put(grid, status, 2);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
+        var toggle = IconButton(T(state.Running() ? "Parar" : "Iniciar"), "power", power, true);
+        toggle.IsEnabled = state is ServerState.Running or ServerState.Stopped;
+        actions.Children.Add(toggle);
+        actions.Children.Add(IconButton(T("Gerir"), "ellipsis-horizontal", details, true));
+        Put(grid, actions, 3);
+        TableRows.Children.Add(new Border { Style = StyleFor("RowSurface"), Child = grid });
+    }
+
+    private void RenderSettings()
+    {
+        SettingsContent.Children.Clear();
+        var card = new Border { Style = StyleFor("Card") };
+        var rows = new StackPanel();
+        card.Child = rows;
+        SettingsContent.Children.Add(card);
+
+        var themes = new StackPanel { Orientation = Orientation.Horizontal };
+        foreach (var (theme, name, icon) in new[] {
+                     (Appearance.Dark, "Escuro", "moon"), (Appearance.Oled, "OLED", "circle-stack"), (Appearance.Light, "Claro", "sun") })
+        {
+            var b = ActionButton(T(name), icon, theme == preferences.Theme ? "Primary" : "QuietButton",
+                () => ApplyPreferences(preferences with { Theme = theme }));
+            b.Margin = new Thickness(2, 0, 0, 0);
+            themes.Children.Add(b);
+        }
+        rows.Children.Add(SettingRow("Tema", "Aparência da interface", themes));
+        var divider = Line();
+        divider.Margin = new Thickness(13, 0, 13, 0);
+        rows.Children.Add(divider);
+
+        var languages = new ComboBox { Width = 166, ItemsSource = Lang.Languages.Select(language => language.Name),
+            SelectedIndex = Array.FindIndex(Lang.Languages, language => language.Code == preferences.Language) };
+        AutomationProperties.SetName(languages, T("Idioma"));
+        languages.SelectionChanged += (_, _) =>
+        {
+            if (languages.SelectedIndex >= 0)
+                ApplyPreferences(preferences with { Language = Lang.Languages[languages.SelectedIndex].Code });
+        };
+        rows.Children.Add(SettingRow("Idioma", "Idioma da interface", languages));
+        RenderUpdates();
+    }
+
+    private void ApplyPreferences(UiPreferences updated)
+    {
+        if (preferences == updated) return;
+        try { if (!demo) updated.Save(); }
+        catch (Exception error) { Toast(ErrorText(error), true); return; }
+        preferences = updated;
+        preferences.Apply();
+        RenderPage();
+    }
+
+    private static FrameworkElement SettingRow(string title, string detail, FrameworkElement control)
+    {
+        var row = new DockPanel { LastChildFill = true, Margin = new Thickness(13, 8, 13, 8), MinHeight = 38 };
+        DockPanel.SetDock(control, Dock.Right);
+        control.VerticalAlignment = VerticalAlignment.Center;
+        row.Children.Add(control);
+        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 0) };
+        text.Children.Add(Txt(T(title), 13, "Text", true));
+        text.Children.Add(Txt(T(detail), 11, "Muted"));
+        row.Children.Add(text);
+        return row;
+    }
+
+    internal SiteInfo? Site(long id) => sites.FirstOrDefault(site => site.Id == id);
+    internal PoolInfo? Pool(string name) => pools.FirstOrDefault(pool => string.Equals(pool.Name, name, StringComparison.OrdinalIgnoreCase));
+    internal IReadOnlyList<PoolInfo> Pools => pools;
+    internal IReadOnlyList<JobInfo> Jobs(long site) => jobs.Where(job => job.SiteId == site).ToArray();
+    internal string? JobsError => jobsError;
+    internal Task Reload() => Refresh();
+    internal Task<(T? Value, string? Error)> LoadData<T>(Func<T> read) => Read(read);
+
+    internal static Button ActionButton(string label, string? icon, string? style, Action action)
+    {
+        var button = new Button();
+        if (style is not null) button.Style = StyleFor(style);
+        AutomationProperties.SetName(button, label);
+        if (icon is null)
+        {
+            var text = Txt(label, 12, "Text", false, false);
+            text.ToolTip = null;
+            text.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(Control.Foreground)) { Source = button });
+            button.Content = text;
+        }
+        else
+        {
+            var content = new DockPanel { LastChildFill = true };
+            var glyph = new Hero { NameOfIcon = icon, Margin = new Thickness(0, 0, 7, 0) };
+            glyph.SetBinding(Hero.InkProperty, new Binding(nameof(Control.Foreground)) { Source = button });
+            DockPanel.SetDock(glyph, Dock.Left);
+            content.Children.Add(glyph);
+            var text = Txt(label, 12, "Text", false, false);
+            text.ToolTip = null;
+            text.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(Control.Foreground)) { Source = button });
+            content.Children.Add(text);
+            button.Content = content;
+        }
+        button.Click += (_, _) => action();
+        return button;
+    }
+
+    internal static Button IconButton(string label, string icon, Action action, bool quiet = false)
+    {
+        var button = ActionButton(label, null, quiet ? "QuietButton" : null, action);
+        Label(button, label);
+        button.Width = 32;
+        button.Padding = new Thickness(0);
+        var glyph = new Hero { NameOfIcon = icon };
+        glyph.SetBinding(Hero.InkProperty, new Binding(nameof(Control.Foreground)) { Source = button });
+        button.Content = glyph;
+        return button;
+    }
+
+    private static Button ToolbarIcon(string label, string icon, Action action)
+    {
+        var button = IconButton(label, icon, action);
+        button.Width = 28;
+        button.MinHeight = 28;
+        button.Margin = new Thickness(0, 0, 5, 0);
+        return button;
+    }
+
+    private void SetSearch(bool show)
+    {
+        if (show == searchOpen && !show) return;
+        searchOpen = show;
+        FilterText.IsTabStop = show;
+        FilterText.IsHitTestVisible = show;
+        if (!show) FilterText.Clear();
+        var from = SearchBox.ActualWidth;
+        SearchBox.BeginAnimation(WidthProperty, null);
+        var width = show ? 174 : 0;
+        SearchBox.Width = width;
+        if (SystemParameters.ClientAreaAnimation)
+            SearchBox.BeginAnimation(WidthProperty, new DoubleAnimation(from, width, TimeSpan.FromMilliseconds(185))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        if (show)
+        {
+            FilterText.Focus();
+            FilterText.SelectAll();
+        }
+    }
+
+    internal static TextBlock Txt(string text, double size = 13, string color = "Text", bool strong = false, bool wrap = true)
+    {
+        var block = new TextBlock { Text = text, FontSize = size, Foreground = Brush(color),
+            TextWrapping = wrap ? TextWrapping.Wrap : TextWrapping.NoWrap, TextTrimming = TextTrimming.CharacterEllipsis };
+        if (strong) block.FontWeight = FontWeights.SemiBold;
+        if (!wrap) block.ToolTip = text;
+        return block;
+    }
+
+    internal static Border Line() => new() { Height = 1, Background = Brush("Line") };
+    internal static Brush Brush(string name) => (Brush)Application.Current.FindResource(name);
+    internal static Style StyleFor(string name) => (Style)Application.Current.FindResource(name);
+    internal static string T(string text) => Lang.T(text);
+    internal static string Format(string text, params object[] args) => string.Format(Lang.Culture, T(text), args);
+    internal static bool Matches(string query, params string[] strings) => query.Length == 0 ||
+        strings.Any(value => Lang.Culture.CompareInfo.IndexOf(value, query, CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace) >= 0);
+
+    internal static string ErrorText(Exception error)
+    {
+        if (error is UnauthorizedAccessException)
+            return T("O Windows recusou o acesso. Verifique as permissões e a configuração do servidor.");
+        return T(string.Join(" ", error.Message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(4)));
+    }
+
+    private static Grid RowGrid()
+    {
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(71) });
+        return grid;
+    }
+
+    internal static void Put(Grid grid, UIElement element, int col)
+    {
+        Grid.SetColumn(element, col);
+        grid.Children.Add(element);
+    }
+
+    internal static FrameworkElement StatusDot(ServerState state)
+    {
+        var color = state switch { ServerState.Running => "Accent", ServerState.Stopped => "Danger",
+            ServerState.Unknown => "Muted", _ => "Alert" };
+        var dot = new System.Windows.Shapes.Ellipse { Width = 7, Height = 7, Fill = Brush(color) };
+        var marker = new Border { Width = 21, Height = 21, Background = Brushes.Transparent,
+            Child = dot, HorizontalAlignment = HorizontalAlignment.Left };
+        var label = T(state.Label());
+        marker.ToolTip = label;
+        AutomationProperties.SetName(marker, label);
+        return marker;
+    }
+
+    internal void Toast(string text, bool error = false)
+    {
+        FeedbackText.Text = text;
+        FeedbackText.Foreground = Brush(error ? "Danger" : "Text");
+        Feedback.Visibility = Visibility.Visible;
+        toastTimer.Stop();
+        toastTimer.Start();
+    }
+
+    private static void Label(Button button, string name)
+    {
+        button.ToolTip = name;
+        AutomationProperties.SetName(button, name);
+    }
+
+    private bool Ask(string title, string prompt) => FormWindow.Confirm(this, title, prompt);
+    private void SearchChanged(object sender, TextChangedEventArgs e) => RenderRows();
+    private void MinimizeWindow(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+    private void MaximizeWindow(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+    }
+    private void CloseWindow(object sender, RoutedEventArgs e) => Close();
+}

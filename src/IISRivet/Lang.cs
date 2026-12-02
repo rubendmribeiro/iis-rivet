@@ -1,0 +1,364 @@
+using System.Globalization;
+
+namespace IISRivet;
+
+internal static class Lang
+{
+    internal static readonly (string Code, string Name)[] Languages =
+    [
+        ("pt-PT", "Português (Portugal)"), ("en-US", "English"), ("es-ES", "Español"),
+        ("fr-FR", "Français"), ("de-DE", "Deutsch"), ("it-IT", "Italiano")
+    ];
+    public static string Language { get; set; } = "pt-PT";
+    public static CultureInfo Culture => CultureInfo.GetCultureInfo(Language);
+    public static string T(string value)
+    {
+        var index = Array.FindIndex(Languages, language => language.Code == Language);
+        if (index <= 0) return value;
+        if (index > 1 && Extra.TryGetValue(value, out var choices) && choices[index - 2].Length > 0)
+            return choices[index - 2];
+        return EnglishText.GetValueOrDefault(value, value);
+    }
+
+    private static readonly Dictionary<string, string[]> Extra = """
+        Demonstração|Demostración|Démo|Demo|Demo
+        Minimizar|Minimizar|Réduire|Minimieren|Riduci a icona
+        Maximizar ou restaurar|Maximizar o restaurar|Agrandir ou restaurer|Maximieren oder wiederherstellen|Ingrandisci o ripristina
+        Fechar|Cerrar|Fermer|Schließen|Chiudi
+        Fechar janela|Cerrar ventana|Fermer la fenêtre|Fenster schließen|Chiudi finestra
+        Definições|Ajustes|Paramètres|Einstellungen|Impostazioni
+        Sites|Sitios|Sites|Websites|Siti
+        Application Pools|Grupos de aplicaciones|Pools d’applications|Anwendungspools|Pool di applicazioni
+        Página atual|Página actual|Page actuelle|Aktuelle Seite|Pagina attuale
+        Pesquisar|Buscar|Rechercher|Suchen|Cerca
+        Pesquisar sites|Buscar sitios|Rechercher des sites|Websites suchen|Cerca siti
+        Pesquisar pools|Buscar grupos|Rechercher des pools|Pools suchen|Cerca pool
+        Atualizar|Actualizar|Actualiser|Aktualisieren|Aggiorna
+        Novo site|Nuevo sitio|Nouveau site|Neue Website|Nuovo sito
+        Novo pool|Nuevo grupo|Nouveau pool|Neuer Pool|Nuovo pool
+        Nome|Nombre|Nom|Name|Nome
+        Estado|Estado|État|Status|Stato
+        Parar|Detener|Arrêter|Stoppen|Arresta
+        Iniciar|Iniciar|Démarrer|Starten|Avvia
+        Gerir|Administrar|Gérer|Verwalten|Gestisci
+        Sem CLR|Sin CLR|Sans CLR|Ohne CLR|Senza CLR
+        Sem resultados.|Sin resultados.|Aucun résultat.|Keine Ergebnisse.|Nessun risultato.
+        Sem sites configurados.|No hay sitios configurados.|Aucun site configuré.|Keine Websites eingerichtet.|Nessun sito configurato.
+        Sem application pools.|No hay grupos de aplicaciones.|Aucun pool d’applications.|Keine Anwendungspools.|Nessun pool di applicazioni.
+        Tema|Tema|Thème|Design|Tema
+        Aparência da interface|Apariencia de la interfaz|Apparence de l’interface|Darstellung der Oberfläche|Aspetto dell’interfaccia
+        Idioma|Idioma|Langue|Sprache|Lingua
+        Idioma da interface|Idioma de la interfaz|Langue de l’interface|Sprache der Oberfläche|Lingua dell’interfaccia
+        Escuro|Oscuro|Sombre|Dunkel|Scuro
+        Claro|Claro|Clair|Hell|Chiaro
+        Cancelar|Cancelar|Annuler|Abbrechen|Annulla
+        Confirmar|Confirmar|Confirmer|Bestätigen|Conferma
+        Geral|General|Général|Allgemein|Generale
+        Variáveis|Variables|Variables|Variablen|Variabili
+        Sem application pool associado.|No hay un grupo de aplicaciones asociado.|Aucun pool d’applications associé.|Kein Anwendungspool zugeordnet.|Nessun pool di applicazioni associato.
+        Nova variável|Nueva variable|Nouvelle variable|Neue Variable|Nuova variabile
+        Sem variáveis.|Sin variables.|Aucune variable.|Keine Variablen.|Nessuna variabile.
+        Editar variável|Editar variable|Modifier la variable|Variable bearbeiten|Modifica variabile
+        Pool partilhado por {0} sites.|Grupo compartido por {0} sitios.|Pool partagé par {0} sites.|Pool wird von {0} Websites verwendet.|Pool condiviso da {0} siti.
+        Recicle o pool para aplicar as variáveis aos processos ativos.|Recicle el grupo para aplicar las variables a los procesos activos.|Recyclez le pool pour appliquer les variables aux processus actifs.|Recyceln Sie den Pool, um Variablen auf laufende Prozesse anzuwenden.|Ricicla il pool per applicare le variabili ai processi attivi.
+        Configuração|Configuración|Configuration|Konfiguration|Configurazione
+        Editar site|Editar sitio|Modifier le site|Website bearbeiten|Modifica sito
+        Pasta física|Ruta física|Chemin physique|Physischer Pfad|Percorso fisico
+        Application pool|Grupo de aplicaciones|Pool d’applications|Anwendungspool|Pool di applicazioni
+        Arranque automático|Inicio automático|Démarrage automatique|Automatisch starten|Avvio automatico
+        Sim|Sí|Oui|Ja|Sì
+        Não|No|Non|Nein|No
+        Adicionar binding|Añadir enlace|Ajouter une liaison|Bindung hinzufügen|Aggiungi associazione
+        Editar binding|Editar enlace|Modifier la liaison|Bindung bearbeiten|Modifica associazione
+        Bindings|Enlaces|Liaisons|Bindungen|Associazioni
+        Binding|Enlace|Liaison|Bindung|Associazione
+        Operações|Acciones|Actions|Aktionen|Azioni
+        Parar site|Detener sitio|Arrêter le site|Website stoppen|Arresta sito
+        Iniciar site|Iniciar sitio|Démarrer le site|Website starten|Avvia sito
+        Parar «{0}»?|¿Detener «{0}»?|Arrêter « {0} » ?|„{0}“ stoppen?|Arrestare «{0}»?
+        Remover site|Eliminar sitio|Supprimer le site|Website entfernen|Rimuovi sito
+        Remova os crons do site antes de o remover.|Elimine los crons antes de eliminar el sitio.|Supprimez les crons avant de supprimer le site.|Entfernen Sie die Cronjobs vor der Website.|Rimuovi i cron prima di rimuovere il sito.
+        Remover «{0}» do IIS? Os ficheiros e o application pool são mantidos.|¿Eliminar «{0}» de IIS? Se conservarán sus archivos y su grupo.|Supprimer « {0} » d’IIS ? Les fichiers et le pool seront conservés.|„{0}“ aus IIS entfernen? Dateien und Pool bleiben erhalten.|Rimuovere «{0}» da IIS? File e pool verranno mantenuti.
+        Reciclagem automática|Reciclaje automático|Recyclage automatique|Automatische Wiederverwendung|Riciclo automatico
+        Reciclar agora|Reciclar ahora|Recycler maintenant|Jetzt recyceln|Ricicla ora
+        Reciclar application pool|Reciclar grupo|Recycler le pool|Anwendungspool recyceln|Ricicla pool
+        Reciclar «{0}»? As aplicações deste pool são afetadas.|¿Reciclar «{0}»? Afectará a las aplicaciones de este grupo.|Recycler « {0} » ? Les applications de ce pool seront affectées.|„{0}“ recyceln? Anwendungen dieses Pools sind betroffen.|Riciclare «{0}»? L’operazione interessa le applicazioni del pool.
+        Parar pool|Detener grupo|Arrêter le pool|Pool stoppen|Arresta pool
+        Iniciar pool|Iniciar grupo|Démarrer le pool|Pool starten|Avvia pool
+        Parar «{0}»? As aplicações deste pool são afetadas.|¿Detener «{0}»? Afectará a las aplicaciones de este grupo.|Arrêter « {0} » ? Les applications de ce pool seront affectées.|„{0}“ stoppen? Anwendungen dieses Pools sind betroffen.|Arrestare «{0}»? L’operazione interessa le applicazioni del pool.
+        Pedidos HTTP|Solicitudes HTTP|Requêtes HTTP|HTTP-Anfragen|Richieste HTTP
+        Novo cron|Nuevo cron|Nouveau cron|Neuer Cronjob|Nuovo cron
+        Editar cron|Editar cron|Modifier le cron|Cronjob bearbeiten|Modifica cron
+        Criar cron|Crear cron|Créer le cron|Cronjob erstellen|Crea cron
+        Guardar cron|Guardar cron|Enregistrer le cron|Cronjob speichern|Salva cron
+        Remover cron|Eliminar cron|Supprimer le cron|Cronjob entfernen|Rimuovi cron
+        Sem crons neste site.|Sin crons en este sitio.|Aucun cron pour ce site.|Keine Cronjobs für diese Website.|Nessun cron per questo sito.
+        Executar agora|Ejecutar ahora|Exécuter maintenant|Jetzt ausführen|Esegui ora
+        Desativar|Desactivar|Désactiver|Deaktivieren|Disattiva
+        Ativar|Activar|Activer|Aktivieren|Attiva
+        Remover «{0}»?|¿Eliminar «{0}»?|Supprimer « {0} » ?|„{0}“ entfernen?|Rimuovere «{0}»?
+        Próxima: {0:g}|Próxima: {0:g}|Suivante : {0:g}|Nächste: {0:g}|Prossima: {0:g}
+        Última: {0:g} · {1}|Última: {0:g} · {1}|Dernière : {0:g} · {1}|Letzte: {0:g} · {1}|Ultima: {0:g} · {1}
+        Em execução|En ejecución|En cours|Wird ausgeführt|In esecuzione
+        Parado|Detenido|Arrêté|Gestoppt|Arrestato
+        A iniciar|Iniciando|Démarrage|Wird gestartet|Avvio
+        A parar|Deteniendo|Arrêt en cours|Wird gestoppt|Arresto
+        Indisponível|No disponible|Indisponible|Nicht verfügbar|Non disponibile
+        Definições avançadas|Ajustes avanzados|Paramètres avancés|Erweiterte Einstellungen|Impostazioni avanzate
+        Todos os dias|Cada día|Tous les jours|Täglich|Ogni giorno
+        Todas as semanas|Cada semana|Toutes les semaines|Wöchentlich|Ogni settimana
+        A cada {0} min|Cada {0} min|Toutes les {0} min|Alle {0} Min.|Ogni {0} min
+        Intervalo em minutos|Intervalo en minutos|Intervalle en minutes|Intervall in Minuten|Intervallo in minuti
+        Hora local (HH:mm)|Hora local (HH:mm)|Heure locale (HH:mm)|Ortszeit (HH:mm)|Ora locale (HH:mm)
+        Dia da semana|Día de la semana|Jour de la semaine|Wochentag|Giorno della settimana
+        Intervalo (1 a 1440 minutos)|Intervalo (1 a 1440 minutos)|Intervalle (1 à 1440 minutes)|Intervall (1 bis 1440 Minuten)|Intervallo (da 1 a 1440 minuti)
+        Executar como|Ejecutar como|Exécuter en tant que|Ausführen als|Esegui come
+        Serviço Local (sem sessão)|Servicio local (sin iniciar sesión)|Service local (sans connexion)|Lokaler Dienst (ohne Anmeldung)|Servizio locale (senza accesso)
+        Utilizador atual (com sessão iniciada)|Usuario actual (con sesión iniciada)|Utilisateur actuel (connecté)|Aktueller Benutzer (angemeldet)|Utente corrente (connesso)
+        Método|Método|Méthode|Methode|Metodo
+        Frequência|Frecuencia|Fréquence|Häufigkeit|Frequenza
+        Usar token de variável de máquina|Usar token de una variable del equipo|Utiliser un jeton d’une variable machine|Token aus Systemvariable verwenden|Usa token da variabile di sistema
+        Cabeçalho HTTP|Encabezado HTTP|En-tête HTTP|HTTP-Header|Intestazione HTTP
+        Variável de ambiente de máquina|Variable de entorno del equipo|Variable d’environnement machine|Systemumgebungsvariable|Variabile d’ambiente di sistema
+        Altere a aplicação raiz deste site.|Modifique la aplicación raíz del sitio.|Modifiez l’application racine du site.|Stammanwendung der Website bearbeiten.|Modifica l’applicazione radice del sito.
+        Nome do site|Nombre del sitio|Nom du site|Name der Website|Nome del sito
+        Criar pool dedicado com o nome do site|Crear grupo dedicado con el nombre del sitio|Créer un pool dédié au nom du site|Eigenen Pool mit Website-Namen erstellen|Crea un pool dedicato con il nome del sito
+        (Pool atual)|(Grupo actual)|(Pool actuel)|(Aktueller Pool)|(Pool attuale)
+        Iniciar automaticamente com o IIS|Iniciar automáticamente con IIS|Démarrer automatiquement avec IIS|Automatisch mit IIS starten|Avvia automaticamente con IIS
+        Endereço IP|Dirección IP|Adresse IP|IP-Adresse|Indirizzo IP
+        Porta HTTP|Puerto HTTP|Port HTTP|HTTP-Port|Porta HTTP
+        Hostname (opcional)|Nombre de host (opcional)|Nom d’hôte (facultatif)|Hostname (optional)|Nome host (facoltativo)
+        Criar site|Crear sitio|Créer le site|Website erstellen|Crea sito
+        Guardar|Guardar|Enregistrer|Speichern|Salva
+        Novo application pool|Nuevo grupo de aplicaciones|Nouveau pool d’applications|Neuer Anwendungspool|Nuovo pool di applicazioni
+        O pool usa a identidade ApplicationPoolIdentity.|El grupo usa la identidad ApplicationPoolIdentity.|Le pool utilise l’identité ApplicationPoolIdentity.|Der Pool verwendet die Identität ApplicationPoolIdentity.|Il pool usa l’identità ApplicationPoolIdentity.
+        Nome do application pool|Nombre del grupo de aplicaciones|Nom du pool d’applications|Name des Anwendungspools|Nome del pool di applicazioni
+        Sem código gerido (ASP.NET Core e outros)|Sin código administrado (ASP.NET Core y otros)|Pas de code managé (ASP.NET Core et autres)|Kein verwalteter Code (ASP.NET Core und andere)|Nessun codice gestito (ASP.NET Core e altri)
+        Criar pool|Crear grupo|Créer le pool|Pool erstellen|Crea pool
+        Protocolo|Protocolo|Protocole|Protokoll|Protocollo
+        Endereço IP (* para todos)|Dirección IP (* para todas)|Adresse IP (* pour toutes)|IP-Adresse (* für alle)|Indirizzo IP (* per tutti)
+        Porta|Puerto|Port|Port|Porta
+        Hostname (obrigatório com SNI)|Nombre de host (obligatorio con SNI)|Nom d’hôte (requis avec SNI)|Hostname (bei SNI erforderlich)|Nome host (obbligatorio con SNI)
+        Certificado do computador local|Certificado del equipo local|Certificat de l’ordinateur local|Zertifikat des lokalen Computers|Certificato del computer locale
+        Usar SNI (Server Name Indication)|Usar SNI (Server Name Indication)|Utiliser SNI (Server Name Indication)|SNI (Server Name Indication) verwenden|Usa SNI (Server Name Indication)
+        Remover binding|Eliminar enlace|Supprimer la liaison|Bindung entfernen|Rimuovi associazione
+        Guardar binding|Guardar enlace|Enregistrer la liaison|Bindung speichern|Salva associazione
+        Remover «{0}» de «{1}»?|¿Eliminar «{0}» de «{1}»?|Supprimer « {0} » de « {1} » ?|„{0}“ aus „{1}“ entfernen?|Rimuovere «{0}» da «{1}»?
+        Valor|Valor|Valeur|Wert|Valore
+        Mostrar valor|Mostrar valor|Afficher la valeur|Wert anzeigen|Mostra valore
+        Remover variável|Eliminar variable|Supprimer la variable|Variable entfernen|Rimuovi variabile
+        Guardar variável|Guardar variable|Enregistrer la variable|Variable speichern|Salva variabile
+        Intervalo em minutos (0 desativa a reciclagem por intervalo)|Intervalo en minutos (0 desactiva el reciclaje por intervalo)|Intervalle en minutes (0 désactive le recyclage périodique)|Intervall in Minuten (0 deaktiviert die Wiederverwendung nach Zeit)|Intervallo in minuti (0 disattiva il riciclo a intervalli)
+        Horas fixas diárias, separadas por vírgula|Horas fijas diarias, separadas por comas|Heures fixes quotidiennes, séparées par des virgules|Tägliche feste Uhrzeiten, durch Kommas getrennt|Orari fissi giornalieri, separati da virgole
+        Exemplo: 03:00, 15:30. Deixe vazio para desativar as horas fixas. Os limites de memória e pedidos mantêm-se.|Ejemplo: 03:00, 15:30. Déjelo vacío para desactivar las horas fijas. Se conservan los límites de memoria y solicitudes.|Exemple : 03:00, 15:30. Laissez vide pour désactiver les heures fixes. Les limites de mémoire et de requêtes sont conservées.|Beispiel: 03:00, 15:30. Leer lassen, um feste Uhrzeiten zu deaktivieren. Speicher- und Anfragelimits bleiben erhalten.|Esempio: 03:00, 15:30. Lascia vuoto per disattivare gli orari fissi. I limiti di memoria e richieste vengono mantenuti.
+        Guardar reciclagem|Guardar reciclaje|Enregistrer le recyclage|Wiederverwendung speichern|Salva riciclo
+        Procurar|Examinar|Parcourir|Durchsuchen|Sfoglia
+        Selecionar a pasta física|Seleccionar la carpeta física|Choisir le dossier physique|Physischen Ordner auswählen|Seleziona la cartella fisica
+        Atualizações|Actualizaciones|Mises à jour|Updates|Aggiornamenti
+        Atualização disponível|Actualización disponible|Mise à jour disponible|Update verfügbar|Aggiornamento disponibile
+        Verificar atualizações|Buscar actualizaciones|Vérifier les mises à jour|Nach Updates suchen|Verifica aggiornamenti
+        Versão instalada|Versión instalada|Version installée|Installierte Version|Versione installata
+        Versão {0} disponível|Versión {0} disponible|Version {0} disponible|Version {0} verfügbar|Versione {0} disponibile
+        Sem atualizações disponíveis.|No hay actualizaciones.|Aucune mise à jour disponible.|Keine Updates verfügbar.|Nessun aggiornamento disponibile.
+        Não foi possível verificar as atualizações.|No se pudieron comprobar las actualizaciones.|Impossible de vérifier les mises à jour.|Die Updates konnten nicht geprüft werden.|Impossibile verificare gli aggiornamenti.
+        Descarregar|Descargar|Télécharger|Herunterladen|Scarica
+        A descarregar…|Descargando…|Téléchargement…|Download läuft…|Download in corso…
+        A verificar…|Comprobando…|Vérification…|Suche läuft…|Verifica in corso…
+        Guardar atualização|Guardar actualización|Enregistrer la mise à jour|Update speichern|Salva aggiornamento
+        Atualização descarregada e verificada.|Actualización descargada y verificada.|Mise à jour téléchargée et vérifiée.|Update heruntergeladen und geprüft.|Aggiornamento scaricato e verificato.
+        Estado pretendido não confirmado. Último estado IIS: {0}.|No se confirmó el estado solicitado. Último estado de IIS: {0}.|État demandé non confirmé. Dernier état IIS : {0}.|Zielzustand nicht bestätigt. Letzter IIS-Status: {0}.|Stato richiesto non confermato. Ultimo stato IIS: {0}.
+        O IIS ainda não confirmou um novo processo para este pool.|IIS aún no ha confirmado un proceso nuevo para este grupo.|IIS n’a pas encore confirmé de nouveau processus pour ce pool.|IIS hat noch keinen neuen Prozess für diesen Pool bestätigt.|IIS non ha ancora confermato un nuovo processo per questo pool.
+        O pool estava ativo, sem processos para substituir.|El grupo estaba activo, sin procesos que sustituir.|Le pool était actif sans processus à remplacer.|Der Pool war aktiv, aber es gab keine Prozesse zum Ersetzen.|Il pool era attivo, senza processi da sostituire.
+        O IIS confirmou um novo processo.|IIS confirmó un proceso nuevo.|IIS a confirmé un nouveau processus.|IIS hat einen neuen Prozess bestätigt.|IIS ha confermato un nuovo processo.
+        """.Split('\n').Select(line => line.Trim().Split('|'))
+        .ToDictionary(parts => parts[0], parts => parts[1..], StringComparer.Ordinal);
+
+    private static readonly Dictionary<string, string> EnglishText = """
+        Abra IISRivet.exe e aceite o pedido de administrador do Windows.|Open IISRivet.exe and accept the Windows administrator prompt.
+        Demonstração|Demo
+        Minimizar|Minimize
+        Maximizar ou restaurar|Maximize or restore
+        Fechar|Close
+        Fechar janela|Close window
+        Definições|Settings
+        Página atual|Current page
+        Pesquisar sites|Find sites
+        Pesquisar|Search
+        Pesquisar pools|Find pools
+        Atualizar|Refresh
+        Novo site|New site
+        Novo pool|New pool
+        Site criado.|Site created.
+        Application pool criado.|Application pool created.
+        Nome|Name
+        Estado|Status
+        Parar|Stop
+        Iniciar|Start
+        Gerir|Manage
+        Sem CLR|No managed CLR
+        Sem resultados.|No results.
+        Sem sites configurados.|No sites configured.
+        Sem application pools.|No application pools.
+        Tema|Theme
+        Aparência da interface|Interface appearance
+        Idioma|Language
+        Idioma da interface|Interface language
+        Escuro|Dark
+        Claro|Light
+        Cancelar|Cancel
+        Confirmar|Confirm
+        Geral|General
+        Variáveis|Variables
+        Sem application pool associado.|No associated application pool.
+        Nova variável|New variable
+        Sem variáveis.|No variables.
+        Editar variável|Edit variable
+        Pool partilhado por {0} sites.|Pool shared by {0} sites.
+        Recicle o pool para aplicar as variáveis aos processos ativos.|Recycle the pool to apply variables to running processes.
+        Configuração|Configuration
+        Editar site|Edit site
+        Pasta física|Physical path
+        Arranque automático|Start automatically
+        Sim|Yes
+        Não|No
+        Adicionar binding|Add binding
+        Editar binding|Edit binding
+        Operações|Actions
+        Parar site|Stop site
+        Iniciar site|Start site
+        Parar «{0}»?|Stop “{0}”?
+        Remover site|Remove site
+        Remova os crons do site antes de o remover.|Remove this site's cron jobs before removing the site.
+        Remover «{0}» do IIS? Os ficheiros e o application pool são mantidos.|Remove “{0}” from IIS? Its files and application pool will be kept.
+        Reciclagem automática|Automatic recycling
+        Reciclar agora|Recycle now
+        Reciclar application pool|Recycle application pool
+        Reciclar «{0}»? As aplicações deste pool são afetadas.|Recycle “{0}”? Applications in this pool will be affected.
+        Parar pool|Stop pool
+        Iniciar pool|Start pool
+        Parar «{0}»? As aplicações deste pool são afetadas.|Stop “{0}”? Applications in this pool will be affected.
+        Pedidos HTTP|HTTP requests
+        Novo cron|New cron job
+        Editar cron|Edit cron job
+        Criar cron|Create cron job
+        Guardar cron|Save cron job
+        Remover cron|Remove cron job
+        Sem crons neste site.|No cron jobs for this site.
+        Executar agora|Run now
+        Desativar|Disable
+        Ativar|Enable
+        Remover «{0}»?|Remove “{0}”?
+        Próxima: {0:g}|Next: {0:g}
+        Última: {0:g} · {1}|Last: {0:g} · {1}
+        Em execução|Running
+        Parado|Stopped
+        A iniciar|Starting
+        A parar|Stopping
+        Indisponível|Unavailable
+        Definições avançadas|Advanced settings
+        Todos os dias|Every day
+        Todas as semanas|Every week
+        A cada {0} min|Every {0} min
+        Intervalo em minutos|Interval in minutes
+        Hora local (HH:mm)|Local time (HH:mm)
+        Dia da semana|Day of week
+        Intervalo (1 a 1440 minutos)|Interval (1 to 1440 minutes)
+        Executar como|Run as
+        Serviço Local|Local Service
+        Serviço Local (sem sessão)|Local Service (no sign-in required)
+        Utilizador atual|Current user
+        Utilizador atual (com sessão iniciada)|Current user (while signed in)
+        Método|Method
+        Frequência|Frequency
+        Usar token de variável de máquina|Use a token from a machine variable
+        Cabeçalho HTTP|HTTP header
+        Variável de ambiente de máquina|Machine environment variable
+        Escolha a pasta, o application pool e o primeiro binding HTTP.|Choose the folder, application pool and first HTTP binding.
+        Altere a aplicação raiz deste site.|Edit this site's root application.
+        Nome do site|Site name
+        Criar pool dedicado com o nome do site|Create a dedicated pool named after the site
+        (Pool atual)|(Current pool)
+        Iniciar automaticamente com o IIS|Start automatically with IIS
+        Endereço IP|IP address
+        Porta HTTP|HTTP port
+        Hostname (opcional)|Hostname (optional)
+        Criar site|Create site
+        Guardar|Save
+        Novo application pool|New application pool
+        O pool usa a identidade ApplicationPoolIdentity.|This pool uses the ApplicationPoolIdentity account.
+        Nome do application pool|Application pool name
+        Sem código gerido (ASP.NET Core e outros)|No managed code (ASP.NET Core and others)
+        Criar pool|Create pool
+        Protocolo|Protocol
+        Endereço IP (* para todos)|IP address (* for all)
+        Porta|Port
+        Hostname (obrigatório com SNI)|Hostname (required with SNI)
+        Certificado do computador local|Local machine certificate
+        Usar SNI (Server Name Indication)|Use SNI (Server Name Indication)
+        Nenhum certificado com chave privada disponível nos repositórios Personal ou Web Hosting.|No certificate with a private key was found in the Personal or Web Hosting stores.
+        Remover binding|Remove binding
+        Guardar binding|Save binding
+        Remover «{0}» de «{1}»?|Remove “{0}” from “{1}”?
+        Valor|Value
+        Mostrar valor|Show value
+        Remover variável|Remove variable
+        Guardar variável|Save variable
+        Intervalo em minutos (0 desativa a reciclagem por intervalo)|Interval in minutes (0 disables interval recycling)
+        Horas fixas diárias, separadas por vírgula|Daily times, separated by commas
+        Exemplo: 03:00, 15:30. Deixe vazio para desativar as horas fixas. Os limites de memória e pedidos mantêm-se.|Example: 03:00, 15:30. Leave blank to disable fixed times. Memory and request limits are retained.
+        Guardar reciclagem|Save recycling
+        Procurar|Browse
+        Selecionar a pasta física|Select the physical folder
+        Indique um endereço IP válido ou *.|Enter a valid IP address or *.
+        A porta tem de estar entre 1 e 65535.|Enter a port between 1 and 65535.
+        Indique um hostname válido, sem protocolo nem porta.|Enter a valid hostname without a protocol or port.
+        Selecione um certificado. SNI exige um hostname.|Choose a certificate. SNI requires a hostname.
+        O IIS exige um valor para esta variável.|IIS requires a value for this variable.
+        Indique um nome sem sinal de igual e um valor válido.|Enter a name without an equals sign and a valid value.
+        Indique um nome válido com 1 a 100 caracteres.|Enter a valid name with 1 to 100 characters.
+        Indique o caminho completo da pasta do site.|Enter the full path to the site's folder.
+        Indique a hora no formato HH:mm, por exemplo 03:00.|Enter the time as HH:mm, for example 03:00.
+        Indique um intervalo entre 1 e 1440 minutos.|Enter an interval between 1 and 1440 minutes.
+        Indique um número inteiro de 0 a 432000 minutos.|Enter a whole number from 0 to 432000 minutes.
+        Use HH:mm para as horas fixas, por exemplo 03:00, 15:30.|Enter fixed times as HH:mm, for example 03:00, 15:30.
+        Indique um URL HTTP ou HTTPS válido, sem credenciais nem fragmento.|Enter a valid HTTP or HTTPS URL with no credentials or fragment.
+        Selecione GET ou POST.|Select GET or POST.
+        Indique um cabeçalho HTTP e o nome da variável de ambiente de máquina.|Enter an HTTP header and the name of the machine environment variable.
+        Selecione um application pool.|Select an application pool.
+        Já existe um site com esse nome.|A site with that name already exists.
+        Já existe um pool com esse nome.|A pool with that name already exists.
+        Já existe uma variável com esse nome no pool.|This pool already has a variable with that name.
+        A variável mudou. Volte a abrir o editor.|The variable changed. Reopen the editor.
+        O site deve manter pelo menos um binding.|The site must keep at least one binding.
+        Este binding mudou. Atualize a lista antes de continuar.|This binding changed. Refresh the list before continuing.
+        Este binding já está em uso.|This binding is already in use.
+        Este binding usa definições avançadas. Edite-o no IIS Manager.|This binding uses advanced settings. Edit it in IIS Manager.
+        O IIS completo tem de estar instalado nesta máquina.|Full IIS must be installed on this machine.
+        O Windows recusou o acesso. Verifique as permissões e a configuração do servidor.|Windows denied access. Check the permissions and server configuration.
+        A pasta de tarefas deixou de existir.|The scheduled task folder no longer exists.
+        A tarefa foi alterada no Agendador. Abra-a lá para editar.|This task was changed in Task Scheduler. Edit it there.
+        Ative a tarefa antes de a executar.|Enable the task before running it.
+        Não foi possível identificar o utilizador.|The current user could not be identified.
+        A tarefa não é gerida pelo IIS Rivet.|This task is not managed by IIS Rivet.
+        Atualizações|Updates
+        Atualização disponível|Update available
+        Verificar atualizações|Check for updates
+        Versão instalada|Installed version
+        Versão {0} disponível|Version {0} available
+        Sem atualizações disponíveis.|No updates available.
+        Não foi possível verificar as atualizações.|Could not check for updates.
+        Descarregar|Download
+        A descarregar…|Downloading…
+        A verificar…|Checking…
+        Guardar atualização|Save update
+        Atualização descarregada e verificada.|Update downloaded and verified.
+        A release não contém um executável verificável.|This release does not have a verifiable executable.
+        O ficheiro transferido não corresponde à release.|The downloaded file does not match the release.
+        Escolha outro ficheiro. O executável atual está em uso.|Choose a different file. The current executable is in use.
+        Estado pretendido não confirmado. Último estado IIS: {0}.|Requested state was not confirmed. Last IIS state: {0}.
+        O IIS ainda não confirmou um novo processo para este pool.|IIS has not confirmed a new process for this pool yet.
+        O pool estava ativo, sem processos para substituir.|The pool was running with no processes to replace.
+        O IIS confirmou um novo processo.|IIS confirmed a new process.
+        """.Split('\n').Select(line => line.Trim().Split('|', 2))
+        .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
+}

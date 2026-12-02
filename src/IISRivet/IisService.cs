@@ -1,0 +1,361 @@
+using System.Diagnostics;
+using System.IO;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.RegularExpressions;
+using Microsoft.Web.Administration;
+
+namespace IISRivet;
+
+internal sealed class IisService(Func<ServerManager>? openConfiguration = null) : IIisService
+{
+    private ServerManager Open()
+    {
+        if (openConfiguration is not null)
+            return openConfiguration();
+        if (!File.Exists(Path.Combine(Environment.SystemDirectory, @"inetsrv\appcmd.exe")))
+            throw new InvalidOperationException("O IIS completo tem de estar instalado nesta máquina.");
+        return new ServerManager();
+    }
+
+    public IReadOnlyList<SiteInfo> Sites()
+    {
+        using var manager = Open();
+        return manager.Sites.Select(site =>
+        {
+            var root = site.Applications["/"];
+            return new SiteInfo(site.Id, site.Name, root?.ApplicationPoolName ?? "",
+                root?.VirtualDirectories["/"]?.PhysicalPath ?? "", site.ServerAutoStart,
+                ReadState(() => site.State), site.Bindings.Select(ReadBinding).ToArray());
+        }).OrderBy(site => site.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
+    public IReadOnlyList<PoolInfo> Pools()
+    {
+        using var manager = Open();
+        var sitePools = manager.Sites.SelectMany(site => site.Applications
+                .Select(app => app.ApplicationPoolName).Distinct(StringComparer.OrdinalIgnoreCase))
+            .ToLookup(name => name, StringComparer.OrdinalIgnoreCase);
+        return manager.ApplicationPools.Select(pool => new PoolInfo(pool.Name, pool.ManagedRuntimeVersion,
+                ReadState(() => pool.State), sitePools[pool.Name].Count()))
+            .OrderBy(pool => pool.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
+    public void SaveSite(long? id, SiteInput input)
+    {
+        using var manager = Open();
+        var name = Rules.Name(input.Name);
+        var directory = Rules.DirectoryPath(input.Directory);
+        if (manager.Sites.Any(site => site.Id != id && Same(site.Name, name)))
+            throw new InvalidOperationException("Já existe um site com esse nome.");
+
+        var pool = input.Pool;
+        if (id is null)
+        {
+            var binding = input.InitialBinding ?? throw new InvalidOperationException("Indique o binding inicial.");
+            CheckBinding(manager, null, null, binding);
+            if (string.IsNullOrEmpty(pool))
+            {
+                AddPool(manager, name, false);
+                pool = name;
+            }
+            else
+                FindPool(manager, pool);
+            var site = manager.Sites.Add(name, binding.Protocol, binding.Information, directory);
+            site.ServerAutoStart = input.AutoStart;
+            site.Applications["/"].ApplicationPoolName = pool;
+        }
+        else
+        {
+            var site = FindSite(manager, id.Value);
+            var app = site.Applications["/"] ?? throw new InvalidOperationException("Falta a aplicação raiz do site.");
+            var root = app.VirtualDirectories["/"] ?? throw new InvalidOperationException("Falta o diretório virtual raiz.");
+            if (!Same(app.ApplicationPoolName, pool))
+                FindPool(manager, pool);
+            if (!string.Equals(site.Name, name, StringComparison.Ordinal))
+                site.Name = name;
+            if (site.ServerAutoStart != input.AutoStart)
+                site.ServerAutoStart = input.AutoStart;
+            if (!Same(app.ApplicationPoolName, pool))
+                app.ApplicationPoolName = pool;
+            if (!string.Equals(root.PhysicalPath, directory, StringComparison.Ordinal))
+                root.PhysicalPath = directory;
+        }
+        manager.CommitChanges();
+    }
+
+    public void DeleteSite(long id)
+    {
+        using var manager = Open();
+        manager.Sites.Remove(FindSite(manager, id));
+        manager.CommitChanges();
+    }
+
+    public void SetSiteRunning(long id, bool running)
+    {
+        using var manager = Open();
+        var site = FindSite(manager, id);
+        var target = running ? ServerState.Running : ServerState.Stopped;
+        if (MapState(site.State) == target) return;
+        var reported = running ? site.Start() : site.Stop();
+        ConfirmState(m => FindSite(m, id).State, target, MapState(reported));
+    }
+
+    public void SaveBinding(long id, BindingInfo? previous, BindingInfo? input)
+    {
+        using var manager = Open();
+        var site = FindSite(manager, id);
+        var binding = previous is null ? null : site.Bindings.SingleOrDefault(item =>
+            Same(item.Protocol, previous.Protocol) && Same(item.BindingInformation, previous.Information))
+            ?? throw new InvalidOperationException("Este binding mudou. Atualize a lista antes de continuar.");
+
+        if (binding is not null && !ReadBinding(binding).CanEdit)
+            throw new InvalidOperationException("Este binding usa definições avançadas. Edite-o no IIS Manager.");
+        if (input is null)
+        {
+            if (binding is null || site.Bindings.Count < 2)
+                throw new InvalidOperationException("O site deve manter pelo menos um binding.");
+            site.Bindings.Remove(binding);
+        }
+        else
+        {
+            CheckBinding(manager, id, binding, input);
+            if (binding is not null && Same(binding.Protocol, input.Protocol))
+            {
+                binding.BindingInformation = input.Information;
+                if (input.Certificate is { } certificate)
+                {
+                    binding.SslFlags = (SslFlags)input.SslFlags;
+                    binding.CertificateStoreName = certificate.Store;
+                    binding.CertificateHash = certificate.Hash;
+                }
+            }
+            else
+            {
+                if (binding is not null)
+                    site.Bindings.Remove(binding);
+                if (input.Certificate is { } certificate)
+                    site.Bindings.Add(input.Information, certificate.Hash, certificate.Store, (SslFlags)input.SslFlags);
+                else
+                    site.Bindings.Add(input.Information, input.Protocol);
+            }
+        }
+        manager.CommitChanges();
+    }
+
+    public IReadOnlyList<CertificateInfo> Certificates()
+    {
+        var certificates = new List<CertificateInfo>();
+        foreach (var storeName in new[] { "My", "WebHosting" })
+        {
+            using var store = new X509Store(storeName, StoreLocation.LocalMachine);
+            try { store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly); }
+            catch (System.Security.Cryptography.CryptographicException) when (storeName == "WebHosting") { continue; }
+            foreach (var certificate in store.Certificates)
+            {
+                using (certificate)
+                {
+                    if (!certificate.HasPrivateKey)
+                        continue;
+                    var name = certificate.GetNameInfo(X509NameType.SimpleName, false);
+                    certificates.Add(new CertificateInfo(storeName, certificate.GetCertHash(),
+                        $"{name} · {certificate.NotAfter:dd/MM/yyyy} · {certificate.Thumbprint[^8..]}"));
+                }
+            }
+        }
+        return certificates.OrderBy(certificate => certificate.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
+    public void AddPool(string name, bool managed)
+    {
+        using var manager = Open();
+        AddPool(manager, Rules.Name(name), managed);
+        manager.CommitChanges();
+    }
+
+    public void SetPoolRunning(string name, bool running)
+    {
+        using var manager = Open();
+        var pool = FindPool(manager, name);
+        var target = running ? ServerState.Running : ServerState.Stopped;
+        if (MapState(pool.State) == target) return;
+        var reported = running ? pool.Start() : pool.Stop();
+        ConfirmState(m => FindPool(m, name).State, target, MapState(reported));
+    }
+
+    public RecycleOutcome RecyclePool(string name)
+    {
+        using var manager = Open();
+        var pool = FindPool(manager, name);
+        var oldIds = pool.WorkerProcesses.Select(worker => worker.ProcessId).Where(id => id > 0).ToHashSet();
+        var reported = pool.Recycle();
+        if (oldIds.Count == 0)
+        {
+            ConfirmState(m => FindPool(m, name).State, ServerState.Running, MapState(reported));
+            return RecycleOutcome.Idle;
+        }
+        var timer = Stopwatch.StartNew();
+        do
+        {
+            using var check = Open();
+            var observed = FindPool(check, name);
+            if (observed.WorkerProcesses.Any(worker => worker.ProcessId > 0 && !oldIds.Contains(worker.ProcessId)
+                    && worker.State == WorkerProcessState.Running))
+                return RecycleOutcome.Replaced;
+            Thread.Sleep(180);
+        } while (timer.Elapsed < TimeSpan.FromSeconds(10));
+        throw new InvalidOperationException("O IIS ainda não confirmou um novo processo para este pool.");
+    }
+
+    private void ConfirmState(Func<ServerManager, ObjectState> read, ServerState target, ServerState reported)
+    {
+        var timer = Stopwatch.StartNew();
+        var observed = reported;
+        do
+        {
+            using var check = Open();
+            observed = ReadState(() => read(check));
+            if (observed == target) return;
+            Thread.Sleep(180);
+        } while (timer.Elapsed < TimeSpan.FromSeconds(8));
+        throw new InvalidOperationException(string.Format(Lang.Culture,
+            Lang.T("Estado pretendido não confirmado. Último estado IIS: {0}."),
+            Lang.T((observed == ServerState.Unknown ? reported : observed).Label())));
+    }
+
+    public IReadOnlyList<VariableInfo> Variables(string name)
+    {
+        using var manager = Open();
+        return FindPool(manager, name).GetCollection("environmentVariables").Select(ReadVariable)
+            .OrderBy(variable => variable.Name, StringComparer.OrdinalIgnoreCase).ToArray();
+    }
+
+    public void SaveVariable(string pool, VariableInfo? previous, VariableInfo? input)
+    {
+        using var manager = Open();
+        var variables = FindPool(manager, pool).GetCollection("environmentVariables");
+        var element = previous is null ? null : variables.FirstOrDefault(item => Same(ReadVariable(item).Name, previous.Name));
+        if (previous is not null && (element is null || ReadVariable(element).Value != previous.Value))
+            throw new InvalidOperationException("A variável mudou. Volte a abrir o editor.");
+        if (input is null)
+        {
+            if (element is not null) variables.Remove(element);
+        }
+        else
+        {
+            input = Rules.Variable(input.Name, input.Value);
+            if (!Same(previous?.Name, input.Name) && variables.Any(item => Same(ReadVariable(item).Name, input.Name)))
+                throw new InvalidOperationException("Já existe uma variável com esse nome no pool.");
+            if (element is null || !element.IsLocallyStored || previous?.Name != input.Name)
+            {
+                if (element is not null) variables.Remove(element);
+                element = variables.CreateElement("add");
+                element["name"] = input.Name;
+                element["value"] = input.Value;
+                variables.Add(element);
+            }
+            else
+                element["value"] = input.Value;
+        }
+        manager.CommitChanges();
+    }
+
+    public RecycleSettings Recycling(string pool)
+    {
+        using var manager = Open();
+        var restart = FindPool(manager, pool).Recycling.PeriodicRestart;
+        return new RecycleSettings(restart.Time, restart.Schedule.Select(item => item.Time).Order().ToArray());
+    }
+
+    public void SaveRecycling(string pool, RecycleSettings settings)
+    {
+        using var manager = Open();
+        var restart = FindPool(manager, pool).Recycling.PeriodicRestart;
+        if (restart.Time != settings.Interval)
+            restart.Time = settings.Interval;
+        if (!restart.Schedule.Select(item => item.Time).Order().SequenceEqual(settings.Times.Order()))
+        {
+            restart.Schedule.Clear();
+            foreach (var time in settings.Times.Distinct().Order())
+                restart.Schedule.Add(time);
+        }
+        manager.CommitChanges();
+    }
+
+    private static Site FindSite(ServerManager manager, long id) => manager.Sites.FirstOrDefault(site => site.Id == id)
+        ?? throw new InvalidOperationException("O site deixou de existir. Atualize a lista.");
+
+    private static ApplicationPool FindPool(ServerManager manager, string name) =>
+        manager.ApplicationPools.FirstOrDefault(pool => Same(pool.Name, name))
+        ?? throw new InvalidOperationException($"O pool «{name}» deixou de existir.");
+
+    private static void AddPool(ServerManager manager, string name, bool managed)
+    {
+        if (manager.ApplicationPools.Any(pool => Same(pool.Name, name)))
+            throw new InvalidOperationException($"Já existe o pool «{name}». Selecione-o ou escolha outro nome.");
+        var pool = manager.ApplicationPools.Add(name);
+        pool.ManagedRuntimeVersion = managed ? "v4.0" : "";
+        pool.ProcessModel.IdentityType = ProcessModelIdentityType.ApplicationPoolIdentity;
+    }
+
+    private static VariableInfo ReadVariable(ConfigurationElement item) => new((string)item["name"], (string)item["value"]);
+
+    private static BindingInfo ReadBinding(Binding binding)
+    {
+        var parts = Regex.Match(binding.BindingInformation, @"^(.*):(\d+):([^:]*)$");
+        var port = int.TryParse(parts.Groups[2].Value, out var number) ? number : 0;
+        var flags = binding.Protocol == "https" ? (int)binding.SslFlags : 0;
+        CertificateInfo? certificate = null;
+        if (binding.Protocol == "https" && (flags & 2) == 0 && binding.CertificateHash is { Length: > 0 } hash)
+        {
+            var store = binding.CertificateStoreName ?? "My";
+            certificate = new CertificateInfo(store, hash, $"Certificado atual · {Convert.ToHexString(hash)[^8..]}");
+        }
+        return new BindingInfo(binding.Protocol, parts.Groups[1].Value, port, parts.Groups[3].Value,
+            flags, certificate, binding.BindingInformation);
+    }
+
+    private static void CheckBinding(ServerManager manager, long? id, Binding? previous, BindingInfo input)
+    {
+        foreach (var site in manager.Sites)
+        foreach (var binding in site.Bindings)
+        {
+            if (site.Id == id && previous is not null && Same(binding.Protocol, previous.Protocol)
+                && Same(binding.BindingInformation, previous.BindingInformation))
+                continue;
+            if (Same(binding.Protocol, input.Protocol) && Same(binding.BindingInformation, input.Information))
+                throw new InvalidOperationException($"Este binding já pertence ao site «{site.Name}».");
+            if (input.Certificate is null || binding.Protocol != "https")
+                continue;
+            var other = ReadBinding(binding);
+            var sameEndpoint = input.Port == other.Port && (input.SslFlags == 1
+                ? (other.SslFlags & 1) != 0 && Same(input.Host, other.Host)
+                : (other.SslFlags & 1) == 0 && Same(input.Address, other.Address));
+            if (sameEndpoint && (other.Certificate is null || !Same(other.Certificate.Store, input.Certificate.Store)
+                    || !other.Certificate.Hash.SequenceEqual(input.Certificate.Hash)))
+                throw new InvalidOperationException($"O site «{site.Name}» já usa este endpoint TLS com outro certificado.");
+        }
+    }
+
+    private static bool Same(string? left, string? right) => string.Equals(left, right, StringComparison.OrdinalIgnoreCase);
+
+    private static ServerState ReadState(Func<ObjectState> read)
+    {
+        try
+        {
+            return MapState(read());
+        }
+        catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        {
+            return ServerState.Unknown;
+        }
+    }
+
+    private static ServerState MapState(ObjectState state) => state switch
+    {
+        ObjectState.Started => ServerState.Running,
+        ObjectState.Stopped => ServerState.Stopped,
+        ObjectState.Starting => ServerState.Starting,
+        ObjectState.Stopping => ServerState.Stopping,
+        _ => ServerState.Unknown
+    };
+}

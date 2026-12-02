@@ -1,0 +1,247 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
+
+namespace IISRivet;
+
+internal sealed class FormWindow : Window
+{
+    private readonly StackPanel footer;
+    private readonly TextBlock error;
+    private readonly Border chrome;
+    private readonly Border scrim;
+    private readonly bool drawer;
+    private bool saving;
+    private bool dismissing;
+    public StackPanel Body { get; } = new();
+    public StackPanel HeaderBelow { get; } = new();
+    public TextBlock Heading { get; }
+
+    public FormWindow(Window owner, string title, string? description = null, string cancel = "Cancelar",
+        double width = 512, bool drawer = false)
+    {
+        Owner = owner;
+        Title = Lang.T(title);
+        Icon = owner.Icon;
+        this.drawer = drawer;
+        WindowStartupLocation = WindowStartupLocation.Manual;
+        ShowInTaskbar = false;
+        Width = owner.ActualWidth;
+        Height = owner.ActualHeight;
+        var source = PresentationSource.FromVisual(owner);
+        var origin = source?.CompositionTarget?.TransformFromDevice.Transform(owner.PointToScreen(new Point())) ?? new Point(owner.Left, owner.Top);
+        Left = origin.X;
+        Top = origin.Y;
+        ResizeMode = ResizeMode.NoResize;
+        WindowStyle = WindowStyle.None;
+        AllowsTransparency = true;
+        Background = Brushes.Transparent;
+        FontFamily = new FontFamily("Segoe UI");
+        FontSize = 13;
+        UseLayoutRounding = true;
+        Language = owner.Language;
+        var shell = new DockPanel { LastChildFill = true };
+        chrome = new Border
+        {
+            Style = MainWindow.StyleFor("Card"), CornerRadius = new CornerRadius(drawer ? 12 : 15),
+            Width = Math.Min(width, Math.Max(250, owner.ActualWidth - 32)),
+            Margin = drawer ? new Thickness(0, 9, 9, 9) : new Thickness(16),
+            MaxHeight = Math.Max(245, owner.ActualHeight - (drawer ? 18 : 32)),
+            HorizontalAlignment = drawer ? HorizontalAlignment.Right : HorizontalAlignment.Center,
+            VerticalAlignment = drawer ? VerticalAlignment.Stretch : VerticalAlignment.Center,
+            Child = shell, Effect = new DropShadowEffect { BlurRadius = 28, ShadowDepth = 3, Opacity = .48 }
+        };
+        scrim = new Border { Background = MainWindow.Brush("Backdrop") };
+        scrim.MouseLeftButtonDown += (_, _) => Dismiss(false);
+        Content = new Grid { ClipToBounds = true, Children = { scrim, chrome } };
+
+        footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(12, 8, 13, 9) };
+        var bottom = new StackPanel();
+        DockPanel.SetDock(bottom, Dock.Bottom);
+        bottom.Children.Add(MainWindow.Line());
+        error = MainWindow.Txt("", 12, "Alert");
+        error.Visibility = Visibility.Collapsed;
+        error.Margin = new Thickness(13, 8, 13, 0);
+        AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
+        bottom.Children.Add(error);
+        bottom.Children.Add(footer);
+        shell.Children.Add(bottom);
+
+        var titleRow = new DockPanel { LastChildFill = true, Margin = new Thickness(12, 6, 8, 5) };
+        var closeIcon = MainWindow.IconButton(Lang.T("Fechar"), "x-mark", () => Dismiss(false), true);
+        DockPanel.SetDock(closeIcon, Dock.Right);
+        titleRow.Children.Add(closeIcon);
+        Heading = MainWindow.Txt(Title, 17, "Text", true);
+        titleRow.Children.Add(Heading);
+        var heading = new StackPanel();
+        DockPanel.SetDock(heading, Dock.Top);
+        heading.Children.Add(titleRow);
+        if (!string.IsNullOrEmpty(description))
+        {
+            var detail = MainWindow.Txt(Lang.T(description), 12, "Muted");
+            detail.Margin = new Thickness(13, 0, 13, 7);
+            heading.Children.Add(detail);
+        }
+        heading.Children.Add(HeaderBelow);
+        heading.Children.Add(MainWindow.Line());
+        shell.Children.Add(heading);
+        Body.Margin = new Thickness(13, 10, 13, 10);
+        shell.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = Body });
+
+        var close = MainWindow.ActionButton(Lang.T(cancel), null, "QuietButton", () => Dismiss(false));
+        if (cancel == "Fechar") AutomationProperties.SetName(closeIcon, Lang.T("Fechar janela"));
+        close.IsCancel = true;
+        footer.Children.Add(close);
+        Closing += (_, args) => args.Cancel = saving;
+        PreviewKeyDown += (_, key) =>
+        {
+            if (key.Key != Key.Escape) return;
+            key.Handled = true;
+            Dismiss(false);
+        };
+        Loaded += (_, _) =>
+        {
+            Body.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+            if (!SystemParameters.ClientAreaAnimation) return;
+            scrim.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
+            if (drawer)
+            {
+                var slide = new TranslateTransform();
+                chrome.RenderTransform = slide;
+                slide.BeginAnimation(TranslateTransform.XProperty,
+                    new DoubleAnimation(chrome.Width + 10, 0, TimeSpan.FromMilliseconds(240))
+                    { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } });
+            }
+            else
+                chrome.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
+        };
+    }
+
+    public new bool? ShowDialog()
+    {
+        var background = Owner is FormWindow overlay ? overlay.chrome : Owner.Content as FrameworkElement;
+        var original = background?.Effect;
+        if (background is not null && RenderCapability.Tier >= 0x10000)
+            background.Effect = new BlurEffect { Radius = 3, RenderingBias = RenderingBias.Performance };
+        try { return base.ShowDialog(); }
+        finally { if (background is not null) background.Effect = original; }
+    }
+
+    private void Dismiss(bool result)
+    {
+        if (saving || dismissing) return;
+        if (!drawer || !SystemParameters.ClientAreaAnimation) { DialogResult = result; return; }
+        dismissing = true;
+        var slide = chrome.RenderTransform as TranslateTransform ?? new TranslateTransform();
+        chrome.RenderTransform = slide;
+        var exit = new DoubleAnimation(chrome.Width + 12, TimeSpan.FromMilliseconds(165))
+        { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn } };
+        exit.Completed += (_, _) => { if (IsVisible) DialogResult = result; };
+        scrim.BeginAnimation(OpacityProperty, new DoubleAnimation(0, TimeSpan.FromMilliseconds(165)));
+        slide.BeginAnimation(TranslateTransform.XProperty, exit);
+    }
+
+    public TextBox TextField(string label, string value = "", bool readOnly = false) =>
+        Field(label, new TextBox { Text = value, IsReadOnly = readOnly });
+
+    public ComboBox Choice<T>(string label, IReadOnlyList<T> items, int selected, string? displayMember = null)
+    {
+        var combo = new ComboBox { ItemsSource = items, SelectedIndex = selected };
+        if (displayMember is not null)
+        {
+            var display = new FrameworkElementFactory(typeof(TextBlock));
+            display.SetBinding(TextBlock.TextProperty, new Binding(displayMember));
+            display.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis);
+            combo.ItemTemplate = new DataTemplate { VisualTree = display };
+        }
+        return Field(label, combo);
+    }
+
+    public T Field<T>(string label, T input) where T : FrameworkElement
+    {
+        FieldGroup(label, input, input);
+        return input;
+    }
+
+    public FrameworkElement FieldGroup(string label, FrameworkElement container, FrameworkElement input)
+    {
+        var group = new StackPanel { Margin = new Thickness(0, 0, 0, 8) };
+        var caption = MainWindow.Txt(Lang.T(label), 12, "Text", true);
+        caption.Margin = new Thickness(0, 0, 0, 4);
+        AutomationProperties.SetLabeledBy(input, caption);
+        caption.MouseLeftButtonUp += (_, _) => input.Focus();
+        group.Children.Add(caption);
+        group.Children.Add(container);
+        Body.Children.Add(group);
+        return group;
+    }
+
+    public CheckBox Check(string label, bool value)
+    {
+        var check = new CheckBox { Content = Lang.T(label), IsChecked = value, Margin = new Thickness(0, 4, 0, 8) };
+        Body.Children.Add(check);
+        return check;
+    }
+
+    public void Hint(string text)
+    {
+        var hint = MainWindow.Txt(Lang.T(text), 12, "Muted");
+        hint.Margin = new Thickness(0, 2, 0, 4);
+        Body.Children.Add(hint);
+    }
+
+    public void Submit(string label, Func<Action> prepare)
+    {
+        var button = FooterButton(label, "Primary", async () => await Execute(prepare));
+        button.IsDefault = true;
+    }
+
+    public Button FooterButton(string label, string? style, Action action)
+    {
+        var button = MainWindow.ActionButton(Lang.T(label), null, style, action);
+        button.Margin = new Thickness(5, 0, 0, 0);
+        footer.Children.Add(button);
+        return button;
+    }
+
+    public async Task Execute(Func<Action> prepare)
+    {
+        if (saving || dismissing) return;
+        error.Visibility = Visibility.Collapsed;
+        try
+        {
+            var save = prepare();
+            saving = true;
+            Body.IsEnabled = false;
+            footer.IsEnabled = false;
+            await Task.Run(save);
+            saving = false;
+            Dismiss(true);
+        }
+        catch (Exception exception)
+        {
+            error.Text = MainWindow.ErrorText(exception);
+            error.Visibility = Visibility.Visible;
+        }
+        finally
+        {
+            saving = false;
+            Body.IsEnabled = true;
+            footer.IsEnabled = true;
+        }
+    }
+
+    public static bool Confirm(Window owner, string title, string detail)
+    {
+        var form = new FormWindow(owner, title, null);
+        form.Body.Children.Add(MainWindow.Txt(detail));
+        form.FooterButton("Confirmar", "DangerButton", () => form.Dismiss(true));
+        return form.ShowDialog() == true;
+    }
+}
