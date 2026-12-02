@@ -74,9 +74,9 @@
                     <StackPanel x:Name="LogFilters" Orientation="Horizontal" HorizontalAlignment="Left"
                         VerticalAlignment="Center" Visibility="Collapsed"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
-                        <Grid x:Name="SearchBox" Width="29" Height="29" ClipToBounds="True">
+                        <Grid x:Name="SearchBox" Width="30" Height="30" ClipToBounds="True">
                             <TextBox x:Name="FilterText" Style="{StaticResource SearchField}" TextChanged="SearchChanged"
-                                IsTabStop="False" Visibility="Hidden"/>
+                                IsTabStop="False" Visibility="Hidden" IsKeyboardFocusWithinChanged="SearchFocusChanged"/>
                             <TextBlock x:Name="FilterHint" Style="{StaticResource MutedText}" IsHitTestVisible="False"
                                 HorizontalAlignment="Left" FontSize="12" Margin="11,0,29,0" Visibility="Collapsed"/>
                             <Button x:Name="SearchToggle" Style="{StaticResource IconOnly}" HorizontalAlignment="Right" Click="ToggleSearch">
@@ -104,7 +104,7 @@
                             </ScrollViewer>
                         </Grid>
                     </Border>
-                    <ScrollViewer x:Name="Settings" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                    <ScrollViewer x:Name="Settings" Focusable="False" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                         Visibility="Collapsed">
                         <StackPanel x:Name="SettingsContent"/>
                     </ScrollViewer>

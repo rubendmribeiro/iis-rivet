@@ -259,6 +259,9 @@ internal sealed class FormWindow : Window
     }
 
     public Button FooterButton(string label, string? style, Action action, string? icon = null, bool leading = false)
+        => FooterButton(label, style, _ => action(), icon, leading);
+
+    public Button FooterButton(string label, string? style, Action<Button> action, string? icon = null, bool leading = false)
     {
         var button = MainWindow.ActionButton(Lang.T(label), icon, style, action);
         if (!leading) button.Margin = new Thickness(5, 0, 0, 0);

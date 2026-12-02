@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -68,6 +69,21 @@ internal static class DesktopWindow
     internal static void OpenBrowser(Uri url)
     {
         if (url.Scheme is not ("http" or "https")) throw new ArgumentException(nameof(url));
+        ShellOpen(url.AbsoluteUri);
+    }
+
+    internal static string PhysicalDirectory(string path)
+    {
+        var directory = Environment.ExpandEnvironmentVariables(path);
+        if (!Path.IsPathFullyQualified(directory) || !Directory.Exists(directory))
+            throw new DirectoryNotFoundException(Lang.T("A pasta física não está disponível."));
+        return Path.GetFullPath(directory);
+    }
+
+    internal static void OpenDirectory(string directory) => ShellOpen(directory);
+
+    private static void ShellOpen(string destination)
+    {
         var type = Type.GetTypeFromProgID("Shell.Application", throwOnError: true)!;
         dynamic shell = Activator.CreateInstance(type)!;
         object location = 0;
@@ -76,6 +92,6 @@ internal static class DesktopWindow
         const int desktopWindow = 8, needDispatch = 1;
         dynamic? desktop = shell.Windows().FindWindowSW(ref location, ref root, desktopWindow, out handle, needDispatch);
         if (desktop is null) throw new InvalidOperationException(Lang.T("O ambiente de trabalho do Windows não está disponível."));
-        desktop.Document.Application.ShellExecute(url.AbsoluteUri, "", "", "open", 1);
+        desktop.Document.Application.ShellExecute(destination, "", "", "open", 1);
     }
 }

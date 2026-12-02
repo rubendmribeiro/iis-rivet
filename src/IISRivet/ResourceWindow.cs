@@ -82,7 +82,7 @@ internal sealed class ResourceWindow
         {
             var count = main.Pool(name)?.Sites;
             var title = siteName is null ? T("Variáveis") : name;
-            AddSection(title, Icon("Nova variável", "plus", async () => await Edit(null)), inline: true);
+            AddSection(title, Icon("Nova variável", "plus", async () => await Edit(null)));
             if (siteName is not null && count > 1)
                 Notice(Format("Pool partilhado por {0} sites.", count.Value));
             if (entries.Count == 0) Notice(T("Sem variáveis."));
@@ -136,7 +136,17 @@ internal sealed class ResourceWindow
         {
             if (Editors.Site(form, iis, site, main.Pools, out _)) { await main.Reload(); await Render(); }
         }));
-        AddField("Pasta física", site.Directory);
+        var folder = ActionButton(site.Directory, null, "InlineLink", async () =>
+        {
+            var result = await main.LoadData(() => DesktopWindow.PhysicalDirectory(site.Directory));
+            if (closed) return;
+            if (result.Error is not null) { await Render(result.Error, true); return; }
+            try { DesktopWindow.OpenDirectory(result.Value!); }
+            catch (Exception error) { await Render(ErrorText(error), true); }
+        });
+        folder.ToolTip = site.Directory;
+        if (site.Directory.Length != 0) AutomationProperties.SetName(folder, Format("Abrir pasta física: {0}", site.Directory));
+        AddField("Pasta física", site.Directory, site.Directory.Length == 0 ? null : folder);
         AddField("Application pool", site.Pool);
         AddField("Arranque automático", T(site.AutoStart ? "Sim" : "Não"));
         AddSection("Bindings", Icon("Adicionar binding", "plus", async () => await Binding(site, null)), true);
@@ -344,7 +354,7 @@ internal sealed class ResourceWindow
         if (removeSiteButton is not null) removeSiteButton.IsEnabled = enabled;
     }
 
-    private void AddSection(string title, FrameworkElement? action, bool divider = false, bool inline = false)
+    private void AddSection(string title, FrameworkElement? action, bool divider = false)
     {
         if (divider)
         {
@@ -353,27 +363,18 @@ internal sealed class ResourceWindow
             form.Body.Children.Add(line);
         }
         var row = new DockPanel { MinHeight = 28, LastChildFill = true, Margin = new Thickness(0, 0, 0, 4) };
-        if (inline && action is not null)
-        {
-            row.LastChildFill = false;
-            row.Children.Add(Txt(T(title), 13, "Text", true));
-            action.Margin = new Thickness(6, 0, 0, 0);
-            row.Children.Add(action);
-            form.Body.Children.Add(row);
-            return;
-        }
         if (action is not null) { DockPanel.SetDock(action, Dock.Right); row.Children.Add(action); }
         row.Children.Add(Txt(T(title), 13, "Text", true));
         form.Body.Children.Add(row);
     }
 
-    private void AddField(string label, string value)
+    private void AddField(string label, string value, FrameworkElement? control = null)
     {
         var grid = new Grid { Margin = new Thickness(0, 3, 0, 3), MinHeight = 22 };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(133) });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
         Put(grid, Txt(T(label), 12, "Muted"), 0);
-        Put(grid, Txt(string.IsNullOrEmpty(value) ? "–" : value, 12), 1);
+        Put(grid, control ?? Txt(string.IsNullOrEmpty(value) ? "–" : value, 12), 1);
         form.Body.Children.Add(grid);
     }
 

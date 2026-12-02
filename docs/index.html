@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="IIS Rivet is an open-source Windows app for IIS sites, application pools, environment variables, HTTP jobs, and logs.">
+  <meta name="theme-color" content="#111113">
+  <title>IIS Rivet | Manage IIS on Windows</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="site.css">
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <a class="brand" href="./"><img src="favicon.svg" alt="" width="32" height="32">IIS Rivet</a>
+      <nav aria-label="Main navigation">
+        <a href="#features">Features</a>
+        <a href="https://github.com/rubendmribeiro/iis-rivet/releases/latest">Release notes</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="shell">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="hero-intro">
+        <div>
+          <h1 id="hero-title">Manage IIS<br>on Windows.</h1>
+          <p>Manage sites and application pools, inspect failures, and schedule HTTP jobs from one open-source desktop app.</p>
+        </div>
+        <div class="download">
+          <div class="download-actions">
+            <a class="button button-primary" href="https://github.com/rubendmribeiro/iis-rivet/releases/latest/download/IISRivet.exe">
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3v12m-4-4 4 4 4-4M4 16v4h16v-4"/></svg>
+              Download for Windows
+            </a>
+            <a class="button button-secondary" href="https://github.com/rubendmribeiro/iis-rivet">
+              <svg width="17" height="17" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0a8 8 0 0 0-2.53 15.59c.4.07.55-.17.55-.38l-.01-1.49c-2.23.48-2.7-1.07-2.7-1.07-.36-.93-.89-1.18-.89-1.18-.73-.5.06-.49.06-.49.8.06 1.22.82 1.22.82.71 1.22 1.87.87 2.32.67.07-.52.28-.87.51-1.07-1.78-.2-3.65-.89-3.65-3.96 0-.88.31-1.59.82-2.15-.08-.2-.35-1.01.08-2.12 0 0 .67-.21 2.2.82a7.66 7.66 0 0 1 4 0c1.53-1.03 2.2-.82 2.2-.82.43 1.11.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.08-1.88 3.76-3.67 3.96.29.25.55.73.55 1.48l-.01 2.33c0 .21.15.46.55.38A8 8 0 0 0 8 0Z"/></svg>
+              Open Source
+            </a>
+          </div>
+          <p class="requirements">Windows x64 · <a href="https://dotnet.microsoft.com/en-us/download/dotnet/10.0">.NET 10 Desktop Runtime</a></p>
+        </div>
+      </div>
+      <figure class="app-preview">
+        <img src="sites.png" alt="IIS Rivet showing four sample sites, their bindings and running status" width="1060" height="672" fetchpriority="high">
+      </figure>
+    </section>
+
+    <section class="features" id="features" aria-labelledby="features-title">
+      <h2 id="features-title">What you can manage</h2>
+      <div class="feature-list">
+        <article>
+          <h3>Sites and bindings</h3>
+          <p>Start and stop sites, edit HTTP and HTTPS bindings, and jump to a site or its physical folder.</p>
+        </article>
+        <article>
+          <h3>Application pools</h3>
+          <p>Manage environment variables, inspect associated sites, and configure recycling.</p>
+        </article>
+        <article>
+          <h3>Scheduled HTTP jobs</h3>
+          <p>Run recurring GET and POST requests per site through Windows Task Scheduler.</p>
+        </article>
+      </div>
+    </section>
+
+    <section class="log-feature" aria-labelledby="logs-title">
+      <div class="log-copy">
+        <h2 id="logs-title">Find out what failed.</h2>
+        <p>Read HTTP request logs and Windows IIS events. Narrow the view to a site or pool and open any entry for the full details.</p>
+      </div>
+      <figure class="log-preview">
+        <img src="logs.png" alt="The console filtered by site and application pool, with distinct colors for HTTP status codes" width="1060" height="672" loading="lazy">
+      </figure>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="shell footer-inner">
+      <span>IIS Rivet</span>
+      <nav aria-label="Project links">
+        <a href="https://github.com/rubendmribeiro/iis-rivet/blob/main/LICENSE">MIT License</a>
+        <a href="https://github.com/rubendmribeiro/iis-rivet">GitHub</a>
+      </nav>
+    </div>
+  </footer>
+</body>
+</html>

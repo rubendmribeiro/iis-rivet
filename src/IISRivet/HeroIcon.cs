@@ -33,22 +33,30 @@ public sealed class Hero : Viewbox
 
 internal static partial class HeroIcon
 {
-    private static readonly Dictionary<string, Geometry[]> Cache = new(StringComparer.Ordinal);
+    private static readonly Dictionary<string, (Geometry[] Shapes, TranslateTransform Center)> Cache = new(StringComparer.Ordinal);
 
     internal static Canvas Draw(string icon, Brush ink)
     {
         var canvas = new Canvas { Width = 24, Height = 24, UseLayoutRounding = false };
         if (!Paths.TryGetValue(icon, out var paths)) return canvas;
-        if (!Cache.TryGetValue(icon, out var geometries))
-            Cache[icon] = geometries = paths.Select(path =>
+        if (!Cache.TryGetValue(icon, out var drawing))
+        {
+            var bounds = Rect.Empty;
+            var shapes = paths.Select(path =>
             {
                 var geometry = Geometry.Parse(path);
                 geometry.Freeze();
+                bounds.Union(geometry.Bounds);
                 return geometry;
             }).ToArray();
-        foreach (var geometry in geometries)
+            var center = new TranslateTransform(12 - (bounds.Left + bounds.Width / 2), 12 - (bounds.Top + bounds.Height / 2));
+            center.Freeze();
+            Cache[icon] = drawing = (shapes, center);
+        }
+        foreach (var geometry in drawing.Shapes)
             canvas.Children.Add(new Path { Data = geometry, Stroke = ink, StrokeThickness = icon == "rivet-mark" ? 2 : 1.65,
-                StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round });
+                RenderTransform = drawing.Center, StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round });
         return canvas;
     }
 }

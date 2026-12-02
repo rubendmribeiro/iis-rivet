@@ -2,7 +2,7 @@
 
 A Windows desktop app for managing a local IIS server.
 
-[Download for Windows x64](https://github.com/rubendmribeiro/iis-rivet/releases/latest)
+[Website](https://rubendmribeiro.github.io/iis-rivet/) · [Download for Windows x64](https://github.com/rubendmribeiro/iis-rivet/releases/latest/download/IISRivet.exe)
 
 - Manage sites, HTTP and HTTPS bindings, and application pools.
 - Edit pool environment variables and recycle pools manually or on a schedule.

@@ -150,7 +150,7 @@ internal static class Rules
         if (key.Length == 0 || key.Contains('=') || key.Any(char.IsControl) || value.Contains('\0'))
             throw new InvalidOperationException("Indique um nome sem sinal de igual e um valor válido.");
         if (value.Length == 0)
-            throw new InvalidOperationException("O IIS exige um valor para esta variável.");
+            throw new InvalidOperationException("É obrigatório preencher o valor da variável.");
         return new VariableInfo(key, value);
     }
 

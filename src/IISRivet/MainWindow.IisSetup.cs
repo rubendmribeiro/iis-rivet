@@ -51,6 +51,9 @@ public partial class MainWindow
         retry.IsEnabled = !installingIis && !loading;
         retry.Margin = new Thickness(0, 0, 0, 5);
         actions.Children.Add(retry);
+        var remote = ActionButton(T("IIS remoto"), "computer-desktop", "QuietButton", ShowRemoteIis);
+        remote.Margin = new Thickness(6, 0, 0, 5);
+        actions.Children.Add(remote);
         rows.Children.Add(actions);
         if (installingIis)
         {

@@ -227,6 +227,27 @@ internal static class Lang
         Copiar registo|Copiar entrada|Copier l’entrée|Eintrag kopieren|Copia voce
         Registo copiado.|Entrada copiada.|Entrée copiée.|Eintrag kopiert.|Voce copiata.
         O IIS usa logs binários centralizados. A vista HTTP requer ficheiros W3C.|IIS usa registros binarios centralizados. La vista HTTP requiere archivos W3C.|IIS utilise des journaux binaires centralisés. La vue HTTP nécessite des fichiers W3C.|IIS verwendet zentrale Binärprotokolle. Die HTTP-Ansicht benötigt W3C-Dateien.|IIS usa log binari centralizzati. La vista HTTP richiede file W3C.
+        IIS remoto|IIS remoto|IIS distant|Remote-IIS|IIS remoto
+        Teste de ligação e inventário|Prueba de conexión e inventario|Test de connexion et inventaire|Verbindungstest und Inventar|Test di connessione e inventario
+        Nome DNS ou endereço IP|Nombre DNS o dirección IP|Nom DNS ou adresse IP|DNS-Name oder IP-Adresse|Nome DNS o indirizzo IP
+        Utilizador|Usuario|Utilisateur|Benutzername|Nome utente
+        Palavra-passe|Contraseña|Mot de passe|Kennwort|Password
+        Usar HTTPS (porta 5986)|Usar HTTPS (puerto 5986)|Utiliser HTTPS (port 5986)|HTTPS verwenden (Port 5986)|Usa HTTPS (porta 5986)
+        Para Kerberos, use o nome DNS completo e uma conta DOMÍNIO\utilizador.|Para Kerberos, use el nombre DNS completo y una cuenta DOMINIO\usuario.|Pour Kerberos, utilisez le nom DNS complet et un compte DOMAINE\utilisateur.|Für Kerberos den vollständigen DNS-Namen und ein Konto DOMÄNE\Benutzer verwenden.|Per Kerberos usa il nome DNS completo e un account DOMINIO\utente.
+        Testar ligação|Probar conexión|Tester la connexion|Verbindung testen|Verifica connessione
+        A ligar ao IIS remoto…|Conectando al IIS remoto…|Connexion à IIS distant…|Verbindung mit Remote-IIS…|Connessione a IIS remoto…
+        Ligação autenticada.|Conexión autenticada.|Connexion authentifiée.|Verbindung authentifiziert.|Connessione autenticata.
+        Ligação autenticada. Ferramentas de gestão do IIS em falta.|Conexión autenticada. Faltan las herramientas de IIS.|Connexion authentifiée. Outils de gestion IIS manquants.|Verbindung authentifiziert. IIS-Verwaltungstools fehlen.|Connessione autenticata. Mancano gli strumenti IIS.
+        Indique um nome de servidor ou endereço IP.|Indique un nombre de servidor o una dirección IP.|Indiquez un nom de serveur ou une adresse IP.|Servernamen oder IP-Adresse eingeben.|Indica un nome server o un indirizzo IP.
+        Indique o nome DNS completo do servidor para usar Kerberos.|Indique el nombre DNS completo para usar Kerberos.|Indiquez le nom DNS complet pour utiliser Kerberos.|Vollständigen DNS-Namen für Kerberos eingeben.|Indica il nome DNS completo per usare Kerberos.
+        Indique o utilizador e a palavra-passe.|Indique el usuario y la contraseña.|Indiquez le nom d’utilisateur et le mot de passe.|Benutzername und Kennwort eingeben.|Indica nome utente e password.
+        A ligação ao IIS remoto falhou.|Error al conectar al IIS remoto.|Échec de la connexion à IIS distant.|Verbindung mit Remote-IIS fehlgeschlagen.|Connessione a IIS remoto non riuscita.
+        O IIS remoto devolveu uma resposta inválida.|El IIS remoto devolvió una respuesta no válida.|IIS distant a renvoyé une réponse invalide.|Remote-IIS hat eine ungültige Antwort geliefert.|IIS remoto ha restituito una risposta non valida.
+        O servidor não respondeu a tempo.|El servidor no respondió a tiempo.|Le serveur n’a pas répondu à temps.|Zeitüberschreitung beim Server.|Il server non ha risposto in tempo.
+        Repositório no GitHub|Repositorio en GitHub|Dépôt GitHub|GitHub-Repository|Repository su GitHub
+        A pasta física não está disponível.|La carpeta física no está disponible.|Le dossier physique est indisponible.|Der physische Ordner ist nicht verfügbar.|La cartella fisica non è disponibile.
+        Abrir pasta física: {0}|Abrir carpeta física: {0}|Ouvrir le dossier physique : {0}|Physischen Ordner öffnen: {0}|Apri cartella fisica: {0}
+        É obrigatório preencher o valor da variável.|El valor de la variable es obligatorio.|La valeur de la variable est obligatoire.|Der Wert der Variablen ist erforderlich.|Il valore della variabile è obbligatorio.
         """.Split('\n').Select(line => line.Trim().Split('|'))
         .ToDictionary(parts => parts[0], parts => parts[1..], StringComparer.Ordinal);
 
@@ -370,7 +391,7 @@ internal static class Lang
         A porta tem de estar entre 1 e 65535.|Enter a port between 1 and 65535.
         Indique um hostname válido, sem protocolo nem porta.|Enter a valid hostname without a protocol or port.
         Selecione um certificado. SNI exige um hostname.|Choose a certificate. SNI requires a hostname.
-        O IIS exige um valor para esta variável.|IIS requires a value for this variable.
+        É obrigatório preencher o valor da variável.|Enter a value for this variable.
         Indique um nome sem sinal de igual e um valor válido.|Enter a name without an equals sign and a valid value.
         Indique um nome válido com 1 a 100 caracteres.|Enter a valid name with 1 to 100 characters.
         Indique o caminho completo da pasta do site.|Enter the full path to the site's folder.
@@ -474,6 +495,26 @@ internal static class Lang
         Copiar registo|Copy entry
         Registo copiado.|Entry copied.
         O IIS usa logs binários centralizados. A vista HTTP requer ficheiros W3C.|IIS uses central binary logs. The HTTP view requires W3C files.
+        IIS remoto|Remote IIS
+        Teste de ligação e inventário|Connection test and inventory
+        Nome DNS ou endereço IP|DNS name or IP address
+        Utilizador|Username
+        Palavra-passe|Password
+        Usar HTTPS (porta 5986)|Use HTTPS (port 5986)
+        Para Kerberos, use o nome DNS completo e uma conta DOMÍNIO\utilizador.|For Kerberos, use the full DNS name and a DOMAIN\username account.
+        Testar ligação|Test connection
+        A ligar ao IIS remoto…|Connecting to Remote IIS…
+        Ligação autenticada.|Authenticated connection.
+        Ligação autenticada. Ferramentas de gestão do IIS em falta.|Authenticated connection. IIS management tools are missing.
+        Indique um nome de servidor ou endereço IP.|Enter a server name or IP address.
+        Indique o nome DNS completo do servidor para usar Kerberos.|Enter the full DNS name of the server to use Kerberos.
+        Indique o utilizador e a palavra-passe.|Enter the username and password.
+        A ligação ao IIS remoto falhou.|The Remote IIS connection failed.
+        O IIS remoto devolveu uma resposta inválida.|Remote IIS returned an invalid response.
+        O servidor não respondeu a tempo.|The server did not respond in time.
+        Repositório no GitHub|GitHub repository
+        A pasta física não está disponível.|The physical folder is unavailable.
+        Abrir pasta física: {0}|Open physical folder: {0}
         """.Split('\n').Select(line => line.Trim().Split('|', 2))
         .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
 }

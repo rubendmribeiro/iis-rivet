@@ -195,6 +195,8 @@ public partial class MainWindow : Window
         UpdateSearchIndicator();
         if (logs) { RenderLogsPage(); return; }
         PageButtons.Children.Add(IconButton(T("Atualizar"), "arrow-path", async button => await Refresh(button)));
+        if (page == Page.Sites)
+            PageButtons.Children.Add(ToolbarIcon(T("IIS remoto"), "computer-desktop", ShowRemoteIis));
         var create = page == Page.Sites
             ? ToolbarIcon(T("Novo site"), "plus", async () =>
             {
@@ -338,16 +340,26 @@ public partial class MainWindow : Window
         divider.Margin = new Thickness(13, 0, 13, 0);
         rows.Children.Add(divider);
 
-        var languages = new ComboBox { Width = 166, ItemsSource = Lang.Languages.Select(language => language.Name),
-            SelectedIndex = Array.FindIndex(Lang.Languages, language => language.Code == preferences.Language) };
+        var choices = Lang.Languages.OrderBy(language => language.Name, StringComparer.InvariantCultureIgnoreCase).ToArray();
+        var languages = new ComboBox { Width = 166, ItemsSource = choices.Select(language => language.Name),
+            SelectedIndex = Array.FindIndex(choices, language => language.Code == preferences.Language) };
         AutomationProperties.SetName(languages, T("Idioma"));
         languages.SelectionChanged += (_, _) =>
         {
             if (languages.SelectedIndex >= 0)
-                ApplyPreferences(preferences with { Language = Lang.Languages[languages.SelectedIndex].Code });
+                ApplyPreferences(preferences with { Language = choices[languages.SelectedIndex].Code });
         };
         rows.Children.Add(SettingRow("Idioma", "Idioma da interface", languages));
         RenderUpdates();
+        var repository = new Uri($"https://github.com/{ReleaseUpdates.Repository}");
+        var github = ActionButton(T("Repositório no GitHub"), null, "InlineLink", () =>
+        {
+            try { DesktopWindow.OpenBrowser(repository); }
+            catch (Exception error) { Toast(ErrorText(error), true); }
+        });
+        github.Margin = new Thickness(13, 14, 0, 0);
+        github.ToolTip = repository.AbsoluteUri;
+        SettingsContent.Children.Add(github);
     }
 
     private void ApplyPreferences(UiPreferences updated)
@@ -502,7 +514,7 @@ public partial class MainWindow : Window
         UpdateSearchIndicator();
         var from = SearchBox.ActualWidth;
         SearchBox.BeginAnimation(WidthProperty, null);
-        var width = show ? 190 : 29;
+        var width = show ? 190 : 30;
         SearchBox.Width = width;
         if (SystemParameters.ClientAreaAnimation)
         {
@@ -523,10 +535,16 @@ public partial class MainWindow : Window
     private void UpdateSearchIndicator()
     {
         var hasFilter = !string.IsNullOrWhiteSpace(FilterText.Text);
-        FilterHint.Visibility = searchOpen && !hasFilter ? Visibility.Visible : Visibility.Collapsed;
+        FilterHint.Visibility = searchOpen && FilterText.Text.Length == 0 && !FilterText.IsKeyboardFocusWithin
+            ? Visibility.Visible : Visibility.Collapsed;
         ActiveSearchDot.Visibility = !searchOpen && hasFilter ? Visibility.Visible : Visibility.Collapsed;
         Label(SearchToggle, T("Pesquisar"));
         if (hasFilter) SearchToggle.ToolTip = Format("Filtro ativo: {0}", FilterText.Text.Trim());
+    }
+
+    private void SearchFocusChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (ready) UpdateSearchIndicator();
     }
 
     internal static TextBlock Txt(string text, double size = 13, string color = "Text", bool strong = false, bool wrap = true)
