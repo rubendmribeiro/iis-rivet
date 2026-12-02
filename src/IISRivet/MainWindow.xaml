@@ -21,7 +21,7 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <Border Grid.RowSpan="2" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+            <Border x:Name="Sidebar" Grid.RowSpan="2" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
                 <DockPanel LastChildFill="True">
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="34" Margin="12,0">
                         <local:Hero NameOfIcon="rivet-mark" Width="17" Height="17" Ink="{DynamicResource Text}" Margin="0,0,6,0"/>
@@ -38,6 +38,10 @@
                     </DockPanel>
                 </DockPanel>
             </Border>
+            <StackPanel x:Name="SetupBrand" Orientation="Horizontal" Margin="12,0" Visibility="Collapsed">
+                <local:Hero NameOfIcon="rivet-mark" Width="17" Height="17" Ink="{DynamicResource Text}" Margin="0,0,6,0"/>
+                <TextBlock Text="IIS Rivet" FontWeight="SemiBold" FontSize="12"/>
+            </StackPanel>
             <Border Grid.Column="1" Background="{DynamicResource Canvas}">
                 <Grid>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
@@ -65,15 +69,21 @@
                 </Grid.RowDefinitions>
 
                 <DockPanel Margin="0,0,0,12" LastChildFill="True">
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Grid x:Name="SearchBox" Width="0" ClipToBounds="True">
-                            <TextBox x:Name="FilterText" Padding="8,3,7,3" MinHeight="28" TextChanged="SearchChanged" IsTabStop="False"/>
+                    <StackPanel x:Name="PageButtons" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"/>
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <TextBlock x:Name="PageTitle" Text="Sites" FontWeight="SemiBold" FontSize="21" Margin="0,0,9,0"/>
+                        <Grid x:Name="SearchBox" Width="29" Height="29" ClipToBounds="True">
+                            <TextBox x:Name="FilterText" Style="{StaticResource SearchField}" TextChanged="SearchChanged"
+                                IsTabStop="False" Visibility="Hidden"/>
                             <TextBlock x:Name="FilterHint" Style="{StaticResource MutedText}" IsHitTestVisible="False"
-                                HorizontalAlignment="Left" FontSize="12" Margin="8,0,0,0"/>
+                                HorizontalAlignment="Left" FontSize="12" Margin="29,0,0,0" Visibility="Collapsed"/>
+                            <Button x:Name="SearchToggle" Style="{StaticResource IconOnly}" HorizontalAlignment="Left" Click="ToggleSearch">
+                                <local:Hero NameOfIcon="magnifying-glass" Width="15" Height="15" Ink="{DynamicResource Muted}"/>
+                            </Button>
+                            <Ellipse x:Name="ActiveSearchDot" Width="5" Height="5" Fill="{DynamicResource Accent}"
+                                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20,5,0,0" Visibility="Collapsed" IsHitTestVisible="False"/>
                         </Grid>
-                        <StackPanel x:Name="PageButtons" Orientation="Horizontal" Margin="6,0,0,0"/>
                     </StackPanel>
-                    <TextBlock x:Name="PageTitle" Text="Sites" FontWeight="SemiBold" FontSize="21" Margin="0,0,5,0"/>
                 </DockPanel>
 
                 <Grid Grid.Row="1">
@@ -95,17 +105,16 @@
                         Visibility="Collapsed">
                         <StackPanel x:Name="SettingsContent"/>
                     </ScrollViewer>
-                    <ScrollViewer x:Name="IisSetup" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
-                        Visibility="Collapsed">
-                        <ContentControl x:Name="IisSetupContent" HorizontalContentAlignment="Stretch"/>
-                    </ScrollViewer>
                 </Grid>
-
-                <Border Grid.Row="1" x:Name="Feedback" Style="{StaticResource Card}" Margin="12,0,0,0" Padding="11,7"
-                    VerticalAlignment="Bottom" HorizontalAlignment="Right" MaxWidth="450" Visibility="Collapsed">
-                    <TextBlock x:Name="FeedbackText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
-                </Border>
             </Grid>
+            <ScrollViewer x:Name="IisSetup" Grid.Row="1" Grid.ColumnSpan="2" VerticalScrollBarVisibility="Auto"
+                HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+                <ContentControl x:Name="IisSetupContent" HorizontalContentAlignment="Stretch"/>
+            </ScrollViewer>
+            <Border Grid.Row="1" Grid.ColumnSpan="2" x:Name="Feedback" Style="{StaticResource Card}" Margin="12" Padding="11,7"
+                VerticalAlignment="Bottom" HorizontalAlignment="Right" MaxWidth="450" Visibility="Collapsed">
+                <TextBlock x:Name="FeedbackText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            </Border>
         </Grid>
     </Border>
 </Window>

@@ -26,7 +26,7 @@ public partial class MainWindow
         card.Child = rows;
         updatePanel.Children.Add(card);
         var controls = new StackPanel { Orientation = Orientation.Horizontal };
-        var check = IconButton(T("Verificar atualizações"), "arrow-path", async () => await CheckUpdates());
+        var check = IconButton(T("Verificar atualizações"), "arrow-path", async button => await CheckUpdates(button));
         check.IsEnabled = !checkingUpdates && !downloading;
         controls.Children.Add(check);
         if (availableUpdate is not null)
@@ -47,12 +47,14 @@ public partial class MainWindow
         rows.Children.Add(text);
     }
 
-    private async Task CheckUpdates()
+    private async Task CheckUpdates(Button? trigger = null)
     {
         if (checkingUpdates || downloading || demo) return;
         checkingUpdates = true;
         updateError = null;
-        RenderUpdates();
+        var spin = RefreshSpin.Start(trigger);
+        if (trigger is not null) trigger.IsEnabled = false;
+        else RenderUpdates();
         try
         {
             availableUpdate = await ReleaseUpdates.CheckAsync();
@@ -63,6 +65,7 @@ public partial class MainWindow
         { updateError = T("Não foi possível verificar as atualizações.") + " " + ErrorText(exception); }
         finally
         {
+            if (spin is not null) await spin.Finish();
             checkingUpdates = false;
             CaptionUpdate.Visibility = availableUpdate is null ? Visibility.Collapsed : Visibility.Visible;
             RenderUpdates();
@@ -71,7 +74,7 @@ public partial class MainWindow
 
     private async Task DownloadUpdate()
     {
-        if (downloading || availableUpdate is not { } latest) return;
+        if (checkingUpdates || downloading || availableUpdate is not { } latest) return;
         var save = new SaveFileDialog { Title = T("Guardar atualização"), FileName = $"IISRivet-{latest.Version}.exe",
             Filter = "IIS Rivet (*.exe)|*.exe", AddExtension = true };
         if (save.ShowDialog(this) != true) return;

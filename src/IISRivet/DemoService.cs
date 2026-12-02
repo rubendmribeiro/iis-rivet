@@ -2,6 +2,7 @@ namespace IISRivet;
 
 internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
 {
+    private bool iisInstalled = !noIis;
     private readonly List<SiteInfo> sites =
     [
         new(1, "Portal interno", "PortalPool", @"C:\sites\portal", true, ServerState.Running,
@@ -37,7 +38,14 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
     };
     private long nextId = 5;
 
-    public IisReadiness Readiness() => new(!noIis, !noIis, false);
+    public IisReadiness Readiness() => new(iisInstalled, iisInstalled, false);
+
+    public async Task<IisInstallOutcome> InstallIis()
+    {
+        await Task.Delay(750);
+        iisInstalled = true;
+        return IisInstallOutcome.Complete;
+    }
     public IReadOnlyList<SiteInfo> Sites() => sites.ToArray();
     public IReadOnlyList<PoolInfo> Pools() => pools.Select(pool =>
         pool with { AssociatedSites = sites.Where(site => string.Equals(site.Pool, pool.Name, StringComparison.OrdinalIgnoreCase))
@@ -115,8 +123,10 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
         pools[index] = pools[index] with { State = running ? ServerState.Running : ServerState.Stopped };
     }
 
-    public RecycleOutcome RecyclePool(string name)
+    public RecycleOutcome RecyclePool(string name, bool skipInactive = false)
     {
+        if (skipInactive && !pools.Any(pool => string.Equals(pool.Name, name, StringComparison.OrdinalIgnoreCase) && pool.State.Running()))
+            return RecycleOutcome.Skipped;
         if (!pools[PoolIndex(name)].State.Running()) throw new InvalidOperationException("O pool está parado.");
         return RecycleOutcome.Replaced;
     }

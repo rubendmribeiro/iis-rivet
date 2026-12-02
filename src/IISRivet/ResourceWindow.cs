@@ -15,6 +15,7 @@ internal sealed class ResourceWindow
     private readonly FormWindow form;
     private readonly long? siteId;
     private readonly string? poolKey;
+    private readonly HashSet<string> changedPools = new(StringComparer.OrdinalIgnoreCase);
     private Section active;
     private bool closed;
     private int renderVersion;
@@ -27,17 +28,23 @@ internal sealed class ResourceWindow
         siteId = site?.Id;
         poolKey = pool?.Name;
         form = new FormWindow(main, site?.Name ?? pool!.Name, cancel: "Fechar",
-            width: site is null ? 520 : 610, drawer: site is null) { MinHeight = 282 };
+            width: site is null ? 520 : 580, drawer: true) { MinHeight = 282 };
         BuildTabs(site is not null);
         form.Closed += (_, _) => closed = true;
         form.Loaded += async (_, _) => await Render();
     }
 
-    public static void Site(MainWindow main, IIisService iis, IJobService scheduler, SiteInfo site) =>
-        new ResourceWindow(main, iis, scheduler, site, null).form.ShowDialog();
+    public static Task Site(MainWindow main, IIisService iis, IJobService scheduler, SiteInfo site) =>
+        new ResourceWindow(main, iis, scheduler, site, null).Show();
 
-    public static void Pool(MainWindow main, IIisService iis, PoolInfo pool) =>
-        new ResourceWindow(main, iis, null, null, pool).form.ShowDialog();
+    public static Task Pool(MainWindow main, IIisService iis, PoolInfo pool) =>
+        new ResourceWindow(main, iis, null, null, pool).Show();
+
+    private async Task Show()
+    {
+        form.ShowDialog();
+        if (changedPools.Count != 0) await main.RecycleChangedPools(changedPools);
+    }
 
     private async Task Render(string? message = null, bool isError = false)
     {
@@ -72,19 +79,19 @@ internal sealed class ResourceWindow
         {
             var count = main.Pool(name)?.Sites;
             var title = siteName is null ? T("Variáveis") : name;
-            AddSection(title, Icon("Nova variável", "plus", async () =>
-            {
-                if (Editors.Variable(form, iis, name, null)) await Render();
-            }));
+            AddSection(title, Icon("Nova variável", "plus", async () => await Edit(null)));
             if (siteName is not null && count > 1)
                 Notice(Format("Pool partilhado por {0} sites.", count.Value));
             if (entries.Count == 0) Notice(T("Sem variáveis."));
             foreach (var variable in entries)
-                AddRow(variable.Name, "••••••••", Icon("Editar variável", "pencil-square", async () =>
-                {
-                    if (Editors.Variable(form, iis, name, variable)) await Render();
-                }));
-            Notice(T("Recicle o pool para aplicar as variáveis aos processos ativos."));
+                AddRow(variable.Name, "••••••••", Icon("Editar variável", "pencil-square", async () => await Edit(variable)));
+
+            async Task Edit(VariableInfo? variable)
+            {
+                if (!Editors.Variable(form, iis, name, variable)) return;
+                changedPools.Add(name);
+                await Render();
+            }
         }
     }
 
@@ -151,13 +158,13 @@ internal sealed class ResourceWindow
         AddSection("Operações", null, true);
         var operations = new WrapPanel();
         if (site.State is ServerState.Running or ServerState.Stopped)
-            operations.Children.Add(PowerButton(site.State.Running() ? "Parar site" : "Iniciar site", async button =>
+            operations.Children.Add(PowerAction(site.State, async button =>
             {
                 if (!site.State.Running() || Confirm("Parar site", Format("Parar «{0}»?", site.Name)))
                     await Change(() => iis.SetSiteRunning(site.Id, !site.State.Running()), button);
             }));
         if (main.Pool(site.Pool) is { State: ServerState.Running } associatedPool)
-            operations.Children.Add(RecycleButton(associatedPool, "Reciclar application pool"));
+            operations.Children.Add(RecycleButton(associatedPool));
         operations.Children.Add(Button("Remover site", "trash", async () =>
         {
             await main.Reload();
@@ -195,9 +202,9 @@ internal sealed class ResourceWindow
             await Load(() => iis.Recycling(pool.Name), settings => Editors.Recycling(form, iis, pool, settings));
         }));
         if (pool.State.Running())
-            operations.Children.Add(RecycleButton(pool, "Reciclar agora"));
+            operations.Children.Add(RecycleButton(pool));
         if (pool.State is ServerState.Running or ServerState.Stopped)
-            operations.Children.Add(PowerButton(pool.State.Running() ? "Parar pool" : "Iniciar pool", async button =>
+            operations.Children.Add(PowerAction(pool.State, async button =>
             {
                 if (!pool.State.Running() || Confirm("Parar pool", Format("Parar «{0}»? As aplicações deste pool são afetadas.", pool.Name)))
                     await Change(() => iis.SetPoolRunning(pool.Name, !pool.State.Running()), button);
@@ -230,7 +237,14 @@ internal sealed class ResourceWindow
         }
     }
 
-    private Button RecycleButton(PoolInfo pool, string label) => Button(label, "arrow-path", async () =>
+    private static Button PowerAction(ServerState state, Action<Button> action)
+    {
+        var button = ActionButton(T(state.Running() ? "Desligar" : "Ligar"), "power", null, action);
+        button.Margin = new Thickness(0, 0, 5, 0);
+        return button;
+    }
+
+    private Button RecycleButton(PoolInfo pool) => Button("Reciclar", "arrow-path", async () =>
     {
         if (Confirm("Reciclar application pool", Format("Reciclar «{0}»? As aplicações deste pool são afetadas.", pool.Name)))
             await Change(() => iis.RecyclePool(pool.Name) == RecycleOutcome.Idle
@@ -241,7 +255,8 @@ internal sealed class ResourceWindow
     private void Cron(SiteInfo site)
     {
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal };
-        toolbar.Children.Add(Icon("Atualizar", "arrow-path", async () => { await main.Reload(); await Render(); }));
+        toolbar.Children.Add(IconButton(T("Atualizar"), "arrow-path", async button =>
+        { await main.Reload(button); await Render(); }));
         var add = Icon("Novo cron", "plus", async () =>
         {
             if (Editors.HttpJob(form, scheduler!, site, null)) { await main.Reload(); await Render(); }

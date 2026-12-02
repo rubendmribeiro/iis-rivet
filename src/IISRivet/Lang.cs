@@ -60,7 +60,7 @@ internal static class Lang
         Sem variáveis.|Sin variables.|Aucune variable.|Keine Variablen.|Nessuna variabile.
         Editar variável|Editar variable|Modifier la variable|Variable bearbeiten|Modifica variabile
         Pool partilhado por {0} sites.|Grupo compartido por {0} sitios.|Pool partagé par {0} sites.|Pool wird von {0} Websites verwendet.|Pool condiviso da {0} siti.
-        Recicle o pool para aplicar as variáveis aos processos ativos.|Recicle el grupo para aplicar las variables a los procesos activos.|Recyclez le pool pour appliquer les variables aux processus actifs.|Recyceln Sie den Pool, um Variablen auf laufende Prozesse anzuwenden.|Ricicla il pool per applicare le variabili ai processi attivi.
+        Variáveis guardadas em «{0}». Falha ao reciclar: {1}|Variables guardadas en «{0}». Error al reciclar: {1}|Variables enregistrées dans «{0}». Échec du recyclage : {1}|Variablen in „{0}“ gespeichert. Recycling fehlgeschlagen: {1}|Variabili salvate in «{0}». Riciclo non riuscito: {1}
         Configuração|Configuración|Configuration|Konfiguration|Configurazione
         Editar site|Editar sitio|Modifier le site|Website bearbeiten|Modifica sito
         Pasta física|Ruta física|Chemin physique|Physischer Pfad|Percorso fisico
@@ -193,6 +193,22 @@ internal static class Lang
         PowerShell como administrador|PowerShell como administrador|PowerShell en tant qu’administrateur|PowerShell als Administrator|PowerShell come amministratore
         Copiar comando|Copiar comando|Copier la commande|Befehl kopieren|Copia comando
         Comando copiado.|Comando copiado.|Commande copiée.|Befehl kopiert.|Comando copiato.
+        Reciclar|Reciclar|Recycler|Recyceln|Ricicla
+        Ligar|Encender|Activer|Einschalten|Attiva
+        Desligar|Apagar|Désactiver|Ausschalten|Disattiva
+        Filtro ativo: {0}|Filtro activo: {0}|Filtre actif : {0}|Aktiver Filter: {0}|Filtro attivo: {0}
+        Instalar|Instalar|Installer|Installieren|Installa
+        Instalar IIS|Instalar IIS|Installer IIS|IIS installieren|Installa IIS
+        Instalar ferramentas|Instalar herramientas|Installer les outils|Tools installieren|Installa strumenti
+        Instalação manual|Instalación manual|Installation manuelle|Manuelle Installation|Installazione manuale
+        Não foi possível iniciar o Windows PowerShell.|No se pudo iniciar Windows PowerShell.|Impossible de démarrer Windows PowerShell.|Windows PowerShell konnte nicht gestartet werden.|Impossibile avviare Windows PowerShell.
+        A instalação do IIS falhou (código {0}).|Error al instalar IIS (código {0}).|Échec de l’installation d’IIS (code {0}).|IIS-Installation fehlgeschlagen (Code {0}).|Installazione di IIS non riuscita (codice {0}).
+        A instalar os componentes do IIS…|Instalando los componentes de IIS…|Installation des composants IIS…|IIS-Komponenten werden installiert…|Installazione dei componenti IIS…
+        Reinicie o Windows para concluir a instalação.|Reinicie Windows para completar la instalación.|Redémarrez Windows pour terminer l’installation.|Starten Sie Windows neu, um die Installation abzuschließen.|Riavvia Windows per completare l’installazione.
+        O IIS ainda não está disponível. Volte a verificar após a instalação.|IIS aún no está disponible. Vuelva a comprobarlo tras la instalación.|IIS est encore indisponible. Vérifiez de nouveau après l’installation.|IIS ist noch nicht verfügbar. Prüfen Sie nach der Installation erneut.|IIS non è ancora disponibile. Controlla dopo l’installazione.
+        O IIS está pronto.|IIS está listo.|IIS est prêt.|IIS ist bereit.|IIS è pronto.
+        O Windows vai instalar as ferramentas de gestão do IIS. Pode ser necessário reiniciar.|Windows instalará las herramientas de IIS. Puede ser necesario reiniciar.|Windows installera les outils IIS. Un redémarrage peut être nécessaire.|Windows installiert die IIS-Tools. Ein Neustart kann erforderlich sein.|Windows installerà gli strumenti IIS. Potrebbe essere necessario riavviare.
+        O Windows vai ativar o servidor Web e as ferramentas de gestão neste computador. Pode ser necessário reiniciar.|Windows activará el servidor web y sus herramientas en este equipo. Puede ser necesario reiniciar.|Windows activera le serveur web et ses outils sur cet ordinateur. Un redémarrage peut être nécessaire.|Windows aktiviert Webserver und Verwaltungstools auf diesem Computer. Ein Neustart kann erforderlich sein.|Windows abiliterà il server Web e gli strumenti di gestione su questo computer. Potrebbe essere necessario riavviare.
         """.Split('\n').Select(line => line.Trim().Split('|'))
         .ToDictionary(parts => parts[0], parts => parts[1..], StringComparer.Ordinal);
 
@@ -237,7 +253,7 @@ internal static class Lang
         Sem variáveis.|No variables.
         Editar variável|Edit variable
         Pool partilhado por {0} sites.|Pool shared by {0} sites.
-        Recicle o pool para aplicar as variáveis aos processos ativos.|Recycle the pool to apply variables to running processes.
+        Variáveis guardadas em «{0}». Falha ao reciclar: {1}|Variables saved in “{0}”. Recycle failed: {1}
         Configuração|Configuration
         Editar site|Edit site
         Pasta física|Physical path
@@ -407,6 +423,22 @@ internal static class Lang
         Copiar comando|Copy command
         Comando copiado.|Command copied.
         Abra o PowerShell como administrador e use o comando abaixo.|Open PowerShell as administrator and use the command below.
+        Reciclar|Recycle
+        Ligar|Turn On
+        Desligar|Turn Off
+        Filtro ativo: {0}|Active filter: {0}
+        Instalar|Install
+        Instalar IIS|Install IIS
+        Instalar ferramentas|Install tools
+        Instalação manual|Manual setup
+        A instalar os componentes do IIS…|Installing IIS components…
+        Reinicie o Windows para concluir a instalação.|Restart Windows to finish the installation.
+        O IIS ainda não está disponível. Volte a verificar após a instalação.|IIS is still unavailable. Check again after installation completes.
+        O IIS está pronto.|IIS is ready.
+        O Windows vai instalar as ferramentas de gestão do IIS. Pode ser necessário reiniciar.|Windows will install the IIS management tools. A restart may be required.
+        O Windows vai ativar o servidor Web e as ferramentas de gestão neste computador. Pode ser necessário reiniciar.|Windows will enable the web server and its management tools on this computer. A restart may be required.
+        Não foi possível iniciar o Windows PowerShell.|Could not start Windows PowerShell.
+        A instalação do IIS falhou (código {0}).|IIS installation failed (code {0}).
         """.Split('\n').Select(line => line.Trim().Split('|', 2))
         .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
 }

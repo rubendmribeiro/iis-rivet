@@ -1,6 +1,8 @@
 using System.Runtime.InteropServices;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace IISRivet;
 
@@ -27,6 +29,20 @@ internal static class DesktopWindow
         var source = new WindowInteropHelper(owner).Handle;
         if (target != 0 && source != 0 && GetWindowRect(source, out var area))
             SetWindowPos(target, 0, area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top, noZOrderOrActivation);
+    }
+
+    internal static void ClipSurface(FrameworkElement surface, Window window)
+    {
+        while (window is FormWindow overlay && overlay.Owner is { } owner)
+            window = owner;
+        var radius = window.WindowState == WindowState.Maximized ? 0 : 8;
+        if (surface is Border border) border.CornerRadius = new CornerRadius(radius);
+        if (radius == 0 || surface.ActualWidth <= 0 || surface.ActualHeight <= 0)
+        {
+            surface.Clip = null;
+            return;
+        }
+        surface.Clip = new RectangleGeometry(new Rect(0, 0, surface.ActualWidth, surface.ActualHeight), radius, radius);
     }
 
     internal static void OpenBrowser(Uri url)

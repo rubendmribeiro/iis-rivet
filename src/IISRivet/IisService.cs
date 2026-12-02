@@ -10,6 +10,11 @@ namespace IISRivet;
 internal sealed class IisService(Func<ServerManager>? openConfiguration = null) : IIisService
 {
     public IisReadiness Readiness() => IisReadiness.Detect();
+    public Task<IisInstallOutcome> InstallIis()
+    {
+        var current = Readiness();
+        return current.Ready ? Task.FromResult(IisInstallOutcome.Complete) : current.InstallAsync();
+    }
 
     private ServerManager Open()
     {
@@ -228,10 +233,14 @@ internal sealed class IisService(Func<ServerManager>? openConfiguration = null) 
         ConfirmState(m => FindPool(m, name).State, target, MapState(reported));
     }
 
-    public RecycleOutcome RecyclePool(string name)
+    public RecycleOutcome RecyclePool(string name, bool skipInactive = false)
     {
         using var manager = Open();
-        var pool = FindPool(manager, name);
+        var pool = skipInactive
+            ? manager.ApplicationPools.FirstOrDefault(candidate => Same(candidate.Name, name))
+            : FindPool(manager, name);
+        if (pool is null || (skipInactive && MapState(pool.State) is ServerState.Stopped or ServerState.Stopping))
+            return RecycleOutcome.Skipped;
         var oldIds = pool.WorkerProcesses.Select(worker => worker.ProcessId).Where(id => id > 0).ToHashSet();
         var reported = pool.Recycle();
         if (oldIds.Count == 0)

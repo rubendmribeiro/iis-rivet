@@ -8,7 +8,7 @@ A Windows desktop app for managing a local IIS server.
 - Edit pool environment variables and recycle pools manually or on a schedule.
 - Schedule GET and POST requests per site through Windows Task Scheduler.
 
-Requires administrator access and the [.NET Desktop Runtime 10 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). The app checks for IIS and guides you to Windows setup when components are missing.
+Requires administrator access and the [.NET Desktop Runtime 10 x64](https://dotnet.microsoft.com/en-us/download/dotnet/10.0). The app can install missing IIS components from its setup screen.
 
 ## Build
 

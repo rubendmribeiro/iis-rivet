@@ -112,6 +112,7 @@ internal static class Editors
 
     public static bool Variable(Window owner, IIisService iis, string pool, VariableInfo? previous)
     {
+        var changed = false;
         var editor = new FormWindow(owner, previous is null ? "Nova variável" : "Editar variável", pool);
         var key = editor.TextField("Nome", previous?.Name ?? "");
         var value = new PasswordBox { Password = previous?.Value ?? "" };
@@ -136,14 +137,21 @@ internal static class Editors
             editor.FooterButton("Remover variável", "DangerButton", async () =>
             {
                 if (FormWindow.Confirm(editor, "Remover variável", MainWindow.Format("Remover «{0}» de «{1}»?", previous.Name, pool)))
-                    await editor.Execute(() => () => iis.SaveVariable(pool, previous, null));
+                    await editor.Execute(() => () => Save(null));
             });
         editor.Submit("Guardar variável", () =>
         {
             var input = Rules.Variable(key.Text, reveal.IsChecked == true ? clear.Text : value.Password);
-            return () => iis.SaveVariable(pool, previous, input);
+            return () => Save(input);
         });
-        return editor.ShowDialog() == true;
+        return editor.ShowDialog() == true && changed;
+
+        void Save(VariableInfo? input)
+        {
+            if (input == previous) return;
+            iis.SaveVariable(pool, previous, input);
+            changed = true;
+        }
     }
 
     public static bool Recycling(Window owner, IIisService iis, PoolInfo pool, RecycleSettings current)

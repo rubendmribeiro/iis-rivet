@@ -8,7 +8,7 @@ internal enum ServerState { Running, Stopped, Starting, Stopping, Unknown }
 internal enum JobFrequency { Daily, Weekly, Interval }
 internal enum JobAccount { LocalService, CurrentUser }
 internal enum JobOperation { Run, Enable, Disable, Delete }
-internal enum RecycleOutcome { Replaced, Idle }
+internal enum RecycleOutcome { Replaced, Idle, Skipped }
 internal enum TlsState { Valid, Invalid, Unknown }
 
 internal sealed record SiteInfo(long Id, string Name, string Pool, string Directory, bool AutoStart,
@@ -52,6 +52,7 @@ internal sealed record JobInfo(string Name, string Url, string Schedule, bool En
 internal interface IIisService
 {
     IisReadiness Readiness();
+    Task<IisInstallOutcome> InstallIis();
     IReadOnlyList<SiteInfo> Sites();
     IReadOnlyList<PoolInfo> Pools();
     void SaveSite(long? id, SiteInput input);
@@ -63,7 +64,7 @@ internal interface IIisService
     void AddPool(string name, bool managed);
     void RemovePool(string name);
     void SetPoolRunning(string name, bool running);
-    RecycleOutcome RecyclePool(string name);
+    RecycleOutcome RecyclePool(string name, bool skipInactive = false);
     IReadOnlyList<VariableInfo> Variables(string name);
     void SaveVariable(string pool, VariableInfo? previous, VariableInfo? input);
     RecycleSettings Recycling(string pool);

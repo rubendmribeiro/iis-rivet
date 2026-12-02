@@ -239,6 +239,61 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="SearchField" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="Padding" Value="29,2,8,2"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border CornerRadius="14" Background="{TemplateBinding Background}"
+                            BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}"
+                                VerticalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="SetupDisclosure" TargetType="Expander">
+            <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Expander">
+                        <StackPanel>
+                            <ToggleButton IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}"
+                                HorizontalAlignment="Left" Cursor="Hand" FocusVisualStyle="{StaticResource KeyboardFocus}"
+                                Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Header}">
+                                <ToggleButton.Template>
+                                    <ControlTemplate TargetType="ToggleButton">
+                                        <Border x:Name="Surface" Background="Transparent" CornerRadius="6" Padding="4,4,8,4">
+                                            <StackPanel Orientation="Horizontal">
+                                                <local:Hero x:Name="Chevron" NameOfIcon="chevron-right" Width="13" Height="13"
+                                                    Ink="{DynamicResource Muted}" Margin="0,0,6,0"/>
+                                                <ContentPresenter VerticalAlignment="Center" RecognizesAccessKey="True"/>
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Chevron" Property="NameOfIcon" Value="chevron-down"/>
+                                            </Trigger>
+                                            <Trigger Property="IsMouseOver" Value="True">
+                                                <Setter TargetName="Surface" Property="Background" Value="{DynamicResource Hover}"/>
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </ToggleButton.Template>
+                            </ToggleButton>
+                            <ContentPresenter x:Name="Details" Visibility="Collapsed"/>
+                        </StackPanel>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsExpanded" Value="True">
+                                <Setter TargetName="Details" Property="Visibility" Value="Visible"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style TargetType="PasswordBox">
             <Setter Property="Foreground" Value="{DynamicResource Text}"/>
             <Setter Property="CaretBrush" Value="{DynamicResource Text}"/>
@@ -272,15 +327,19 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="CheckBox">
-                        <DockPanel LastChildFill="True">
-                            <Grid Width="30" Height="16" Margin="0,0,8,0">
+                        <Grid MinHeight="22">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Grid Width="30" Height="16" Margin="0,0,8,0" VerticalAlignment="Center">
                                 <Border x:Name="Track" Background="{DynamicResource Hover}" BorderBrush="{DynamicResource Line}"
                                     BorderThickness="1" CornerRadius="8"/>
                                 <Ellipse x:Name="Knob" Fill="{DynamicResource Muted}" Width="10" Height="10"
                                     HorizontalAlignment="Left" VerticalAlignment="Center" Margin="3,0"/>
                             </Grid>
-                            <ContentPresenter VerticalAlignment="Center"/>
-                        </DockPanel>
+                            <ContentPresenter Grid.Column="1" VerticalAlignment="Center" SnapsToDevicePixels="True"/>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsChecked" Value="True">
                                 <Setter TargetName="Track" Property="Background" Value="{DynamicResource PrimaryFill}"/>

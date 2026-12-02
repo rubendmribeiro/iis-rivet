@@ -38,16 +38,26 @@ public partial class MainWindow : Window
         preferences = initial ?? (demo ? new UiPreferences() : UiPreferences.Load());
         preferences.Apply();
         InitializeComponent();
+        Frame.SizeChanged += (_, _) => DesktopWindow.ClipSurface(Frame, this);
+        PreviewMouseDown += (_, args) =>
+        {
+            if (searchOpen && (args.OriginalSource is not Visual source ||
+                (source != SearchBox && !SearchBox.IsAncestorOf(source)))) SetSearch(false);
+        };
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); Feedback.Visibility = Visibility.Collapsed; };
         Closed += (_, _) => toastTimer.Stop();
         DemoBadge.Visibility = demo ? Visibility.Visible : Visibility.Collapsed;
-        StateChanged += (_, _) => MaximizeIcon.NameOfIcon = WindowState == WindowState.Maximized ? "square-2-stack" : "stop";
+        StateChanged += (_, _) =>
+        {
+            MaximizeIcon.NameOfIcon = WindowState == WindowState.Maximized ? "square-2-stack" : "stop";
+            DesktopWindow.ClipSurface(Frame, this);
+        };
         PreviewKeyDown += (_, key) =>
         {
             if (key.Key == Key.F5 && page != Page.Settings)
             {
                 key.Handled = true;
-                _ = Refresh();
+                _ = Refresh(PageButtons.Children.OfType<Button>().FirstOrDefault());
             }
             if (key.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && page != Page.Settings
                 && iisReadiness?.Ready != false)
@@ -55,7 +65,8 @@ public partial class MainWindow : Window
                 key.Handled = true;
                 SetSearch(true);
             }
-            if (key.Key == Key.Escape && searchOpen) { key.Handled = true; SetSearch(false); }
+            if (key.Key == Key.Escape && (searchOpen || FilterText.Text.Length != 0))
+            { key.Handled = true; SetSearch(false, clear: true); }
         };
         ready = true;
         RenderPage();
@@ -66,10 +77,12 @@ public partial class MainWindow : Window
         };
     }
 
-    private async Task Refresh()
+    private async Task Refresh(Button? trigger = null)
     {
-        if (loading) return;
+        if (loading || installingIis) return;
         loading = true;
+        var spin = RefreshSpin.Start(trigger);
+        if (trigger is not null) trigger.IsEnabled = false;
         PageButtons.IsEnabled = false;
         Table.IsEnabled = false;
         try
@@ -94,6 +107,8 @@ public partial class MainWindow : Window
         }
         finally
         {
+            if (spin is not null) await spin.Finish();
+            if (trigger is not null) trigger.IsEnabled = true;
             loading = false;
             PageButtons.IsEnabled = true;
             Table.IsEnabled = true;
@@ -133,9 +148,9 @@ public partial class MainWindow : Window
         if (page == destination) return;
         page = destination;
         Feedback.Visibility = Visibility.Collapsed;
-        SetSearch(false);
+        SetSearch(false, clear: true);
         RenderPage();
-        AnimatePage(PageContent);
+        AnimatePage(IisSetup.IsVisible ? IisSetup : PageContent);
     }
 
     private void RenderPage()
@@ -155,17 +170,18 @@ public partial class MainWindow : Window
         PageTitle.Text = page switch { Page.Sites => T("Sites"), Page.Pools => T("Application Pools"), _ => T("Definições") };
         var settings = page == Page.Settings;
         var setup = !settings && iisReadiness?.Ready == false;
+        SetupBrand.Visibility = IisSetup.Visibility = setup ? Visibility.Visible : Visibility.Collapsed;
+        Sidebar.Visibility = PageContent.Visibility = setup ? Visibility.Collapsed : Visibility.Visible;
         SearchBox.Visibility = Table.Visibility = settings || setup ? Visibility.Collapsed : Visibility.Visible;
         Settings.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
-        IisSetup.Visibility = setup ? Visibility.Visible : Visibility.Collapsed;
         PageButtons.Children.Clear();
         if (settings) { RenderSettings(); return; }
         if (setup) { RenderIisSetup(iisReadiness!); return; }
 
         FilterHint.Text = page == Page.Sites ? T("Pesquisar sites") : T("Pesquisar pools");
         AutomationProperties.SetName(FilterText, FilterHint.Text);
-        PageButtons.Children.Add(ToolbarIcon(T("Pesquisar"), "magnifying-glass", () => SetSearch(!searchOpen)));
-        PageButtons.Children.Add(ToolbarIcon(T("Atualizar"), "arrow-path", async () => await Refresh()));
+        UpdateSearchIndicator();
+        PageButtons.Children.Add(IconButton(T("Atualizar"), "arrow-path", async button => await Refresh(button)));
         var create = page == Page.Sites
             ? ToolbarIcon(T("Novo site"), "plus", async () =>
             {
@@ -197,7 +213,6 @@ public partial class MainWindow : Window
     {
         if (!ready || page == Page.Settings) return;
         TableRows.Children.Clear();
-        FilterHint.Visibility = FilterText.Text.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         var filter = FilterText.Text.Trim();
         var header = RowGrid();
         header.Margin = new Thickness(12, 8, 12, 8);
@@ -215,7 +230,7 @@ public partial class MainWindow : Window
                 var binding = site.Bindings.FirstOrDefault(item => item.BrowserUrl is not null) ?? site.Bindings.FirstOrDefault();
                 var url = binding?.BrowserUrl;
                 var endpoint = url?.GetLeftPart(UriPartial.Authority) ?? binding?.Label ?? "–";
-                AddRow(site.Name, endpoint, site.State, "globe-alt", () => ResourceWindow.Site(this, iis, scheduler, site),
+                AddRow(site.Name, endpoint, site.State, "globe-alt", async () => await ResourceWindow.Site(this, iis, scheduler, site),
                     () => iis.SetSiteRunning(site.Id, !site.State.Running()),
                     () => Ask(T("Parar site"), Format("Parar «{0}»?", site.Name)), url);
             }
@@ -225,7 +240,7 @@ public partial class MainWindow : Window
             foreach (var pool in pools.Where(pool => Matches(filter, pool.Name)))
             {
                 AddRow(pool.Name, pool.Runtime.Length == 0 ? T("Sem CLR") : $".NET CLR {pool.Runtime}", pool.State, "server-stack",
-                    () => ResourceWindow.Pool(this, iis, pool), () => iis.SetPoolRunning(pool.Name, !pool.State.Running()),
+                    async () => await ResourceWindow.Pool(this, iis, pool), () => iis.SetPoolRunning(pool.Name, !pool.State.Running()),
                     () => Ask(T("Parar pool"), Format("Parar «{0}»? As aplicações deste pool são afetadas.", pool.Name)));
             }
         }
@@ -265,11 +280,15 @@ public partial class MainWindow : Window
         Put(grid, status, 2);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         if (url is not null)
-            actions.Children.Add(IconButton(T("Abrir no navegador"), "arrow-top-right-on-square", () =>
+        {
+            var open = IconButton(T("Abrir no navegador"), "arrow-up-right", () =>
             {
                 try { DesktopWindow.OpenBrowser(url); }
                 catch (Exception error) { Toast(ErrorText(error), true); }
-            }));
+            });
+            open.ToolTip = url.AbsoluteUri;
+            actions.Children.Add(open);
+        }
         var toggle = PowerButton(state.Running() ? "Parar" : "Iniciar", async button =>
         {
             if (!state.Running() || confirmStop()) await Change(power, button);
@@ -343,10 +362,30 @@ public partial class MainWindow : Window
     internal IReadOnlyList<PoolInfo> Pools => pools;
     internal IReadOnlyList<JobInfo> Jobs(long site) => jobs.Where(job => job.SiteId == site).ToArray();
     internal string? JobsError => jobsError;
-    internal Task Reload() => Refresh();
+    internal Task Reload(Button? trigger = null) => Refresh(trigger);
     internal Task<(T? Value, string? Error)> LoadData<T>(Func<T> read) => Read(read);
 
-    internal static Button ActionButton(string label, string? icon, string? style, Action action)
+    internal async Task RecycleChangedPools(IEnumerable<string> names)
+    {
+        PageContent.IsEnabled = false;
+        try
+        {
+            var errors = new List<string>();
+            foreach (var name in names)
+            {
+                var result = await Read(() => iis.RecyclePool(name, skipInactive: true));
+                if (result.Error is not null)
+                    errors.Add(Format("Variáveis guardadas em «{0}». Falha ao reciclar: {1}", name, result.Error));
+            }
+            if (errors.Count != 0 && IsLoaded) Toast(string.Join(Environment.NewLine, errors), true);
+        }
+        finally { PageContent.IsEnabled = true; }
+    }
+
+    internal static Button ActionButton(string label, string? icon, string? style, Action action) =>
+        ActionButton(label, icon, style, _ => action());
+
+    internal static Button ActionButton(string label, string? icon, string? style, Action<Button> action)
     {
         var button = new Button();
         if (style is not null) button.Style = StyleFor(style);
@@ -371,14 +410,14 @@ public partial class MainWindow : Window
             content.Children.Add(text);
             button.Content = content;
         }
-        button.Click += (_, _) => action();
+        button.Click += (_, _) => action(button);
         return button;
     }
 
     internal static Button IconButton(string label, string icon, Action action) =>
         IconButton(label, icon, _ => action());
 
-    private static Button IconButton(string label, string icon, Action<Button> action)
+    internal static Button IconButton(string label, string icon, Action<Button> action)
     {
         var button = new Button { Style = StyleFor("IconOnly") };
         Label(button, label);
@@ -410,7 +449,14 @@ public partial class MainWindow : Window
         };
         var content = new Grid { Width = 14, Height = 14, Children = { ring } };
         AutomationProperties.SetName(content, T("A atualizar o estado IIS…"));
-        button.Content = content;
+        if (button.Content is DockPanel row && row.Children.Count > 0)
+        {
+            content.Margin = new Thickness(0, 0, 7, 0);
+            DockPanel.SetDock(content, Dock.Left);
+            row.Children.RemoveAt(0);
+            row.Children.Insert(0, content);
+        }
+        else button.Content = content;
         if (SystemParameters.ClientAreaAnimation)
             rotation.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(680))
             { RepeatBehavior = RepeatBehavior.Forever });
@@ -427,25 +473,44 @@ public partial class MainWindow : Window
         content.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, duration) { EasingFunction = easing });
     }
 
-    private void SetSearch(bool show)
+    private void ToggleSearch(object sender, RoutedEventArgs e) => SetSearch(!searchOpen);
+
+    private void SetSearch(bool show, bool clear = false)
     {
+        if (clear) FilterText.Clear();
         if (show == searchOpen && !show) return;
         searchOpen = show;
         FilterText.IsTabStop = show;
         FilterText.IsHitTestVisible = show;
-        if (!show) FilterText.Clear();
+        FilterText.Visibility = Visibility.Visible;
+        UpdateSearchIndicator();
         var from = SearchBox.ActualWidth;
         SearchBox.BeginAnimation(WidthProperty, null);
-        var width = show ? 174 : 0;
+        var width = show ? 190 : 29;
         SearchBox.Width = width;
         if (SystemParameters.ClientAreaAnimation)
-            SearchBox.BeginAnimation(WidthProperty, new DoubleAnimation(from, width, TimeSpan.FromMilliseconds(185))
-            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop });
+        {
+            var motion = new DoubleAnimation(from, width, TimeSpan.FromMilliseconds(190))
+            { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }, FillBehavior = FillBehavior.Stop };
+            motion.Completed += (_, _) => { if (!searchOpen) FilterText.Visibility = Visibility.Hidden; };
+            SearchBox.BeginAnimation(WidthProperty, motion);
+        }
+        else if (!show) FilterText.Visibility = Visibility.Hidden;
         if (show)
         {
             FilterText.Focus();
             FilterText.SelectAll();
         }
+        else if (clear && FilterText.IsKeyboardFocused) SearchToggle.Focus();
+    }
+
+    private void UpdateSearchIndicator()
+    {
+        var hasFilter = !string.IsNullOrWhiteSpace(FilterText.Text);
+        FilterHint.Visibility = searchOpen && !hasFilter ? Visibility.Visible : Visibility.Collapsed;
+        ActiveSearchDot.Visibility = !searchOpen && hasFilter ? Visibility.Visible : Visibility.Collapsed;
+        Label(SearchToggle, T("Pesquisar"));
+        if (hasFilter) SearchToggle.ToolTip = Format("Filtro ativo: {0}", FilterText.Text.Trim());
     }
 
     internal static TextBlock Txt(string text, double size = 13, string color = "Text", bool strong = false, bool wrap = true)
@@ -517,7 +582,12 @@ public partial class MainWindow : Window
     }
 
     private bool Ask(string title, string prompt) => FormWindow.Confirm(this, title, prompt);
-    private void SearchChanged(object sender, TextChangedEventArgs e) => RenderRows();
+    private void SearchChanged(object sender, TextChangedEventArgs e)
+    {
+        if (!ready) return;
+        UpdateSearchIndicator();
+        RenderRows();
+    }
     private void MinimizeWindow(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
     private void MaximizeWindow(object sender, RoutedEventArgs e)
     {

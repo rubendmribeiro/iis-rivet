@@ -58,7 +58,9 @@ internal sealed class FormWindow : Window
         };
         scrim = new Border { Background = MainWindow.Brush("Backdrop") };
         scrim.MouseLeftButtonDown += (_, _) => Dismiss(false);
-        Content = new Grid { ClipToBounds = true, Children = { scrim, chrome } };
+        var surface = new Grid { ClipToBounds = true, Children = { scrim, chrome } };
+        surface.SizeChanged += (_, _) => DesktopWindow.ClipSurface(surface, this);
+        Content = surface;
 
         footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
             Margin = new Thickness(12, 8, 13, 9) };
@@ -133,6 +135,7 @@ internal sealed class FormWindow : Window
         owner.LocationChanged += OwnerLocationChanged;
         owner.SizeChanged += OwnerSizeChanged;
         owner.DpiChanged += OwnerDpiChanged;
+        owner.StateChanged += OwnerLocationChanged;
         if (background is not null && RenderCapability.Tier >= 0x10000)
             background.Effect = new BlurEffect { Radius = 3, RenderingBias = RenderingBias.Performance };
         try { return base.ShowDialog(); }
@@ -141,6 +144,7 @@ internal sealed class FormWindow : Window
             owner.LocationChanged -= OwnerLocationChanged;
             owner.SizeChanged -= OwnerSizeChanged;
             owner.DpiChanged -= OwnerDpiChanged;
+            owner.StateChanged -= OwnerLocationChanged;
             if (background is not null) background.Effect = original;
         }
     }
@@ -152,6 +156,7 @@ internal sealed class FormWindow : Window
     private void AlignWithOwner()
     {
         DesktopWindow.AlignWithOwner(this, Owner);
+        DesktopWindow.ClipSurface((FrameworkElement)Content, this);
         chrome.Width = Math.Min(preferredWidth, Math.Max(250, Owner.ActualWidth - 32));
         chrome.MaxHeight = Math.Max(245, Owner.ActualHeight - (drawer ? 18 : 32));
     }
@@ -260,11 +265,12 @@ internal sealed class FormWindow : Window
         }
     }
 
-    public static bool Confirm(Window owner, string title, string detail)
+    public static bool Confirm(Window owner, string title, string detail, string? confirmLabel = null)
     {
         var form = new FormWindow(owner, title, null);
         form.Body.Children.Add(MainWindow.Txt(detail));
-        form.FooterButton("Confirmar", "DangerButton", () => form.Dismiss(true));
+        form.FooterButton(confirmLabel ?? "Confirmar", confirmLabel is null ? "DangerButton" : "Primary",
+            () => form.Dismiss(true));
         return form.ShowDialog() == true;
     }
 }
