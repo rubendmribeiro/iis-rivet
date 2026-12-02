@@ -51,6 +51,33 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
         pool with { AssociatedSites = sites.Where(site => string.Equals(site.Pool, pool.Name, StringComparison.OrdinalIgnoreCase))
             .Select(site => site.Name).Order(StringComparer.CurrentCultureIgnoreCase).ToArray() }).ToArray();
     public IReadOnlyList<JobInfo> List() => jobs.ToArray();
+    public IisLogResult Logs(LogScope scope, CancellationToken cancellation)
+    {
+        cancellation.ThrowIfCancellationRequested();
+        var now = DateTimeOffset.UtcNow;
+        IisLogEntry[] entries =
+        [
+            new(now, LogSource.Http, LogLevel.Error, "500.30", @"C:\inetpub\logs\LogFiles\W3SVC2\u_ex.log",
+                "GET /api/health", "cs-method: GET\ncs-uri-stem: /api/health\nsc-status: 500\nsc-substatus: 30", 2, "API de produção", "ApiPool"),
+            new(now.AddSeconds(-4), LogSource.Events, LogLevel.Error, "1018", "IIS AspNetCore Module V2",
+                "The application failed to start.", "The application failed to start.\nApplication: /LM/W3SVC/2/ROOT", 2, "API de produção", "ApiPool"),
+            new(now.AddMinutes(-1), LogSource.Events, LogLevel.Warning, "5011", "Microsoft-Windows-WAS",
+                "The worker process reported a communication error.", "AppPoolID: PortalPool\nProcessID: 4892", null, null, "PortalPool"),
+            new(now.AddMinutes(-2), LogSource.Http, LogLevel.Warning, "404", @"C:\inetpub\logs\LogFiles\W3SVC1\u_ex.log",
+                "GET /assets/logo.svg", "cs-method: GET\ncs-uri-stem: /assets/logo.svg\nsc-status: 404", 1, "Portal interno", "PortalPool"),
+            new(now.AddMinutes(-3), LogSource.Http, LogLevel.Success, "200", @"C:\inetpub\logs\LogFiles\W3SVC1\u_ex.log",
+                "GET /", "cs-method: GET\ncs-uri-stem: /\nsc-status: 200", 1, "Portal interno", "PortalPool"),
+            new(now.AddMinutes(-4), LogSource.Http, LogLevel.Success, "204", @"C:\inetpub\logs\LogFiles\W3SVC4\u_ex.log",
+                "GET /status", "cs-method: GET\ncs-uri-stem: /status\nsc-status: 204", 4, "Documentação", "DocsPool"),
+            new(now.AddMinutes(-5), LogSource.Events, LogLevel.Info, "5186", "Microsoft-Windows-WAS",
+                "The worker process stopped after reaching its idle timeout.", "AppPoolID: StagingPool", null, null, "StagingPool")
+        ];
+        var relatedPool = sites.FirstOrDefault(site => site.Id == scope.SiteId)?.Pool;
+        return new(entries.Where(entry => (scope.SiteId is null || entry.SiteId == scope.SiteId ||
+                (entry.SiteId is null && relatedPool is not null && entry.Pool == relatedPool)) &&
+            (scope.Pool is null || entry.Pool == scope.Pool) &&
+            (!scope.ProblemsOnly || entry.Level is LogLevel.Warning or LogLevel.Error)).ToArray(), []);
+    }
     public IReadOnlyList<CertificateInfo> Certificates() => [new("My", [21, 33, 54], "Certificado de demonstração")];
     public TlsState CheckTls(BindingInfo binding) => (binding.SslFlags & 2) != 0 ? TlsState.Unknown
         : binding.Certificate is null ? TlsState.Invalid : TlsState.Valid;
@@ -132,7 +159,7 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
     }
 
     public IReadOnlyList<VariableInfo> Variables(string name) =>
-        variables.TryGetValue(name, out var entries) ? entries.ToArray() : [];
+        variables.TryGetValue(name, out var entries) ? entries.OrderBy(variable => variable.Name, StringComparer.OrdinalIgnoreCase).ToArray() : [];
 
     public void SaveVariable(string pool, VariableInfo? previous, VariableInfo? input)
     {

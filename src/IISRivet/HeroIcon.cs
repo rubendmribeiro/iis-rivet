@@ -37,7 +37,7 @@ internal static partial class HeroIcon
 
     internal static Canvas Draw(string icon, Brush ink)
     {
-        var canvas = new Canvas { Width = 24, Height = 24 };
+        var canvas = new Canvas { Width = 24, Height = 24, UseLayoutRounding = false };
         if (!Paths.TryGetValue(icon, out var paths)) return canvas;
         if (!Cache.TryGetValue(icon, out var geometries))
             Cache[icon] = geometries = paths.Select(path =>
@@ -47,7 +47,7 @@ internal static partial class HeroIcon
                 return geometry;
             }).ToArray();
         foreach (var geometry in geometries)
-            canvas.Children.Add(new Path { Data = geometry, Stroke = ink, StrokeThickness = 1.65,
+            canvas.Children.Add(new Path { Data = geometry, Stroke = ink, StrokeThickness = icon == "rivet-mark" ? 2 : 1.65,
                 StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round, StrokeLineJoin = PenLineJoin.Round });
         return canvas;
     }

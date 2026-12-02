@@ -11,7 +11,7 @@
         <shell:WindowChrome CaptionHeight="34" ResizeBorderThickness="7" GlassFrameThickness="0" CornerRadius="8"/>
     </shell:WindowChrome.WindowChrome>
     <Border x:Name="Frame" Background="{DynamicResource Canvas}" BorderThickness="1" BorderBrush="{DynamicResource Line}">
-        <Grid>
+        <Grid x:Name="AppSurface">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="174"/>
                 <ColumnDefinition Width="*"/>
@@ -24,7 +24,7 @@
             <Border x:Name="Sidebar" Grid.RowSpan="2" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
                 <DockPanel LastChildFill="True">
                     <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="34" Margin="12,0">
-                        <local:Hero NameOfIcon="rivet-mark" Width="17" Height="17" Ink="{DynamicResource Text}" Margin="0,0,6,0"/>
+                        <local:Hero NameOfIcon="rivet-mark" Width="18" Height="18" Ink="{DynamicResource Text}" Margin="0,0,6,0"/>
                         <TextBlock Text="IIS Rivet" FontWeight="SemiBold" FontSize="12"/>
                         <Border x:Name="DemoBadge" Background="{DynamicResource Hover}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center"
                             Margin="9,0,0,0" Visibility="Collapsed">
@@ -39,11 +39,13 @@
                 </DockPanel>
             </Border>
             <StackPanel x:Name="SetupBrand" Orientation="Horizontal" Margin="12,0" Visibility="Collapsed">
-                <local:Hero NameOfIcon="rivet-mark" Width="17" Height="17" Ink="{DynamicResource Text}" Margin="0,0,6,0"/>
+                <local:Hero NameOfIcon="rivet-mark" Width="18" Height="18" Ink="{DynamicResource Text}" Margin="0,0,6,0"/>
                 <TextBlock Text="IIS Rivet" FontWeight="SemiBold" FontSize="12"/>
             </StackPanel>
             <Border Grid.Column="1" Background="{DynamicResource Canvas}">
                 <Grid>
+                    <TextBlock x:Name="PageTitle" Text="Sites" FontWeight="SemiBold" FontSize="14"
+                        HorizontalAlignment="Left" Margin="17,0,0,0"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                         shell:WindowChrome.IsHitTestVisibleInChrome="True" Margin="0,0,4,0">
                         <Button x:Name="CaptionUpdate" Style="{StaticResource CaptionButton}" Click="OpenUpdates" Visibility="Collapsed">
@@ -68,23 +70,24 @@
                     <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <DockPanel Margin="0,0,0,12" LastChildFill="True">
-                    <StackPanel x:Name="PageButtons" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center"/>
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <TextBlock x:Name="PageTitle" Text="Sites" FontWeight="SemiBold" FontSize="21" Margin="0,0,9,0"/>
+                <Grid x:Name="PageToolbar" Margin="0,0,0,8">
+                    <StackPanel x:Name="LogFilters" Orientation="Horizontal" HorizontalAlignment="Left"
+                        VerticalAlignment="Center" Visibility="Collapsed"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
                         <Grid x:Name="SearchBox" Width="29" Height="29" ClipToBounds="True">
                             <TextBox x:Name="FilterText" Style="{StaticResource SearchField}" TextChanged="SearchChanged"
                                 IsTabStop="False" Visibility="Hidden"/>
                             <TextBlock x:Name="FilterHint" Style="{StaticResource MutedText}" IsHitTestVisible="False"
-                                HorizontalAlignment="Left" FontSize="12" Margin="29,0,0,0" Visibility="Collapsed"/>
-                            <Button x:Name="SearchToggle" Style="{StaticResource IconOnly}" HorizontalAlignment="Left" Click="ToggleSearch">
+                                HorizontalAlignment="Left" FontSize="12" Margin="11,0,29,0" Visibility="Collapsed"/>
+                            <Button x:Name="SearchToggle" Style="{StaticResource IconOnly}" HorizontalAlignment="Right" Click="ToggleSearch">
                                 <local:Hero NameOfIcon="magnifying-glass" Width="15" Height="15" Ink="{DynamicResource Muted}"/>
                             </Button>
                             <Ellipse x:Name="ActiveSearchDot" Width="5" Height="5" Fill="{DynamicResource Accent}"
-                                HorizontalAlignment="Left" VerticalAlignment="Top" Margin="20,5,0,0" Visibility="Collapsed" IsHitTestVisible="False"/>
+                                HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,5,4,0" Visibility="Collapsed" IsHitTestVisible="False"/>
                         </Grid>
+                        <StackPanel x:Name="PageButtons" Orientation="Horizontal" VerticalAlignment="Center"/>
                     </StackPanel>
-                </DockPanel>
+                </Grid>
 
                 <Grid Grid.Row="1">
                     <Border x:Name="Table" Style="{StaticResource Card}" Background="{DynamicResource Canvas}" VerticalAlignment="Top">
@@ -105,6 +108,8 @@
                         Visibility="Collapsed">
                         <StackPanel x:Name="SettingsContent"/>
                     </ScrollViewer>
+                    <ContentControl x:Name="LogConsole" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"
+                        Visibility="Collapsed"/>
                 </Grid>
             </Grid>
             <ScrollViewer x:Name="IisSetup" Grid.Row="1" Grid.ColumnSpan="2" VerticalScrollBarVisibility="Auto"

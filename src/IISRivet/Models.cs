@@ -10,6 +10,13 @@ internal enum JobAccount { LocalService, CurrentUser }
 internal enum JobOperation { Run, Enable, Disable, Delete }
 internal enum RecycleOutcome { Replaced, Idle, Skipped }
 internal enum TlsState { Valid, Invalid, Unknown }
+internal enum LogSource { Http, Events }
+internal enum LogLevel { Info, Success, Warning, Error }
+
+internal sealed record LogScope(long? SiteId = null, string? Pool = null, bool ProblemsOnly = false);
+internal sealed record IisLogEntry(DateTimeOffset When, LogSource Source, LogLevel Level,
+    string Code, string Origin, string Message, string Details, long? SiteId, string? Site, string? Pool);
+internal sealed record IisLogResult(IReadOnlyList<IisLogEntry> Entries, IReadOnlyList<string> Notices);
 
 internal sealed record SiteInfo(long Id, string Name, string Pool, string Directory, bool AutoStart,
     ServerState State, IReadOnlyList<BindingInfo> Bindings);
@@ -55,6 +62,7 @@ internal interface IIisService
     Task<IisInstallOutcome> InstallIis();
     IReadOnlyList<SiteInfo> Sites();
     IReadOnlyList<PoolInfo> Pools();
+    IisLogResult Logs(LogScope scope, CancellationToken cancellation);
     void SaveSite(long? id, SiteInput input);
     void DeleteSite(long id);
     void SetSiteRunning(long id, bool running);

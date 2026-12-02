@@ -209,6 +209,24 @@ internal static class Lang
         O IIS está pronto.|IIS está listo.|IIS est prêt.|IIS ist bereit.|IIS è pronto.
         O Windows vai instalar as ferramentas de gestão do IIS. Pode ser necessário reiniciar.|Windows instalará las herramientas de IIS. Puede ser necesario reiniciar.|Windows installera les outils IIS. Un redémarrage peut être nécessaire.|Windows installiert die IIS-Tools. Ein Neustart kann erforderlich sein.|Windows installerà gli strumenti IIS. Potrebbe essere necessario riavviare.
         O Windows vai ativar o servidor Web e as ferramentas de gestão neste computador. Pode ser necessário reiniciar.|Windows activará el servidor web y sus herramientas en este equipo. Puede ser necesario reiniciar.|Windows activera le serveur web et ses outils sur cet ordinateur. Un redémarrage peut être nécessaire.|Windows aktiviert Webserver und Verwaltungstools auf diesem Computer. Ein Neustart kann erforderlich sein.|Windows abiliterà il server Web e gli strumenti di gestione su questo computer. Potrebbe essere necessario riavviare.
+        Logs|Registros|Journaux|Protokolle|Registri
+        Todos|Todos|Tous|Alle|Tutti
+        Eventos|Eventos|Événements|Ereignisse|Eventi
+        Todos os sites|Todos los sitios|Tous les sites|Alle Websites|Tutti i siti
+        Todos os pools|Todos los grupos|Tous les pools|Alle Pools|Tutti i pool
+        Filtrar por site|Filtrar por sitio|Filtrer par site|Nach Website filtern|Filtra per sito
+        Filtrar por pool|Filtrar por grupo|Filtrer par pool|Nach Pool filtern|Filtra per pool
+        Problemas|Problemas|Incidents|Probleme|Problemi
+        A ler registos…|Leyendo registros…|Lecture des journaux…|Protokolle werden gelesen…|Lettura dei registri…
+        Sem registos para mostrar.|No hay registros para mostrar.|Aucune entrée à afficher.|Keine Einträge vorhanden.|Nessuna voce da mostrare.
+        Pesquisar registos|Buscar registros|Rechercher des entrées|Protokolle durchsuchen|Cerca nei registri
+        Detalhes do registo|Detalles del registro|Détails de l’entrée|Eintragsdetails|Dettagli della voce
+        Data e hora|Fecha y hora|Date et heure|Datum und Uhrzeit|Data e ora
+        Origem|Origen|Source|Quelle|Origine
+        Código|Código|Code|Code|Codice
+        Copiar registo|Copiar entrada|Copier l’entrée|Eintrag kopieren|Copia voce
+        Registo copiado.|Entrada copiada.|Entrée copiée.|Eintrag kopiert.|Voce copiata.
+        O IIS usa logs binários centralizados. A vista HTTP requer ficheiros W3C.|IIS usa registros binarios centralizados. La vista HTTP requiere archivos W3C.|IIS utilise des journaux binaires centralisés. La vue HTTP nécessite des fichiers W3C.|IIS verwendet zentrale Binärprotokolle. Die HTTP-Ansicht benötigt W3C-Dateien.|IIS usa log binari centralizzati. La vista HTTP richiede file W3C.
         """.Split('\n').Select(line => line.Trim().Split('|'))
         .ToDictionary(parts => parts[0], parts => parts[1..], StringComparer.Ordinal);
 
@@ -439,6 +457,23 @@ internal static class Lang
         O Windows vai ativar o servidor Web e as ferramentas de gestão neste computador. Pode ser necessário reiniciar.|Windows will enable the web server and its management tools on this computer. A restart may be required.
         Não foi possível iniciar o Windows PowerShell.|Could not start Windows PowerShell.
         A instalação do IIS falhou (código {0}).|IIS installation failed (code {0}).
+        Todos|All
+        Eventos|Events
+        Todos os sites|All sites
+        Todos os pools|All pools
+        Filtrar por site|Filter by site
+        Filtrar por pool|Filter by pool
+        Problemas|Problems
+        A ler registos…|Reading logs…
+        Sem registos para mostrar.|No logs to show.
+        Pesquisar registos|Find logs
+        Detalhes do registo|Log details
+        Data e hora|Date and time
+        Origem|Source
+        Código|Code
+        Copiar registo|Copy entry
+        Registo copiado.|Entry copied.
+        O IIS usa logs binários centralizados. A vista HTTP requer ficheiros W3C.|IIS uses central binary logs. The HTTP view requires W3C files.
         """.Split('\n').Select(line => line.Trim().Split('|', 2))
         .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
 }

@@ -6,12 +6,14 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
+using System.Windows.Threading;
 
 namespace IISRivet;
 
 internal sealed class FormWindow : Window
 {
     private readonly StackPanel footer;
+    private readonly StackPanel leadingFooter = new() { Orientation = Orientation.Horizontal };
     private readonly TextBlock error;
     private readonly Border chrome;
     private readonly Border scrim;
@@ -19,6 +21,7 @@ internal sealed class FormWindow : Window
     private readonly double preferredWidth;
     private bool saving;
     private bool dismissing;
+    private bool alignmentQueued;
     public StackPanel Body { get; } = new();
     public StackPanel HeaderBelow { get; } = new();
     public TextBlock Heading { get; }
@@ -59,7 +62,6 @@ internal sealed class FormWindow : Window
         scrim = new Border { Background = MainWindow.Brush("Backdrop") };
         scrim.MouseLeftButtonDown += (_, _) => Dismiss(false);
         var surface = new Grid { ClipToBounds = true, Children = { scrim, chrome } };
-        surface.SizeChanged += (_, _) => DesktopWindow.ClipSurface(surface, this);
         Content = surface;
 
         footer = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right,
@@ -72,23 +74,29 @@ internal sealed class FormWindow : Window
         error.Margin = new Thickness(13, 8, 13, 0);
         AutomationProperties.SetLiveSetting(error, AutomationLiveSetting.Assertive);
         bottom.Children.Add(error);
-        bottom.Children.Add(footer);
+        var footerRow = new DockPanel { LastChildFill = false };
+        leadingFooter.Margin = new Thickness(13, 8, 0, 9);
+        DockPanel.SetDock(footer, Dock.Right);
+        footerRow.Children.Add(footer);
+        footerRow.Children.Add(leadingFooter);
+        bottom.Children.Add(footerRow);
         shell.Children.Add(bottom);
 
-        var titleRow = new DockPanel { LastChildFill = true, Margin = new Thickness(12, 6, 8, 5) };
+        var titleRow = new DockPanel { LastChildFill = true, Margin = new Thickness(13, drawer ? 12 : 9, 8, drawer ? 8 : 5) };
         var closeIcon = MainWindow.IconButton(Lang.T("Fechar"), "x-mark", () => Dismiss(false));
         DockPanel.SetDock(closeIcon, Dock.Right);
         titleRow.Children.Add(closeIcon);
         Heading = MainWindow.Txt(Title, 17, "Text", true);
-        titleRow.Children.Add(Heading);
+        var titleText = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { Heading } };
+        titleRow.Children.Add(titleText);
         var heading = new StackPanel();
         DockPanel.SetDock(heading, Dock.Top);
         heading.Children.Add(titleRow);
         if (!string.IsNullOrEmpty(description))
         {
             var detail = MainWindow.Txt(Lang.T(description), 12, "Muted");
-            detail.Margin = new Thickness(13, 0, 13, 7);
-            heading.Children.Add(detail);
+            detail.Margin = new Thickness(0, 2, 0, 0);
+            titleText.Children.Add(detail);
         }
         heading.Children.Add(HeaderBelow);
         heading.Children.Add(MainWindow.Line());
@@ -102,6 +110,7 @@ internal sealed class FormWindow : Window
         footer.Children.Add(close);
         Closing += (_, args) => args.Cancel = saving;
         SourceInitialized += (_, _) => AlignWithOwner();
+        DpiChanged += (_, _) => QueueAlignment();
         PreviewKeyDown += (_, key) =>
         {
             if (key.Key != Key.Escape) return;
@@ -130,7 +139,12 @@ internal sealed class FormWindow : Window
     public new bool? ShowDialog()
     {
         var owner = Owner;
-        var background = owner is FormWindow overlay ? overlay.chrome : owner.Content as FrameworkElement;
+        var background = owner switch
+        {
+            MainWindow main => main.AppSurface,
+            FormWindow overlay => overlay.chrome,
+            _ => owner.Content as FrameworkElement
+        };
         var original = background?.Effect;
         owner.LocationChanged += OwnerLocationChanged;
         owner.SizeChanged += OwnerSizeChanged;
@@ -149,14 +163,28 @@ internal sealed class FormWindow : Window
         }
     }
 
-    private void OwnerLocationChanged(object? sender, EventArgs e) => AlignWithOwner();
-    private void OwnerSizeChanged(object sender, SizeChangedEventArgs e) => AlignWithOwner();
-    private void OwnerDpiChanged(object sender, DpiChangedEventArgs e) => AlignWithOwner();
+    private void OwnerLocationChanged(object? sender, EventArgs e) => QueueAlignment();
+    private void OwnerSizeChanged(object sender, SizeChangedEventArgs e) => QueueAlignment();
+    private void OwnerDpiChanged(object sender, DpiChangedEventArgs e) => QueueAlignment();
+
+    private void QueueAlignment()
+    {
+        if (alignmentQueued) return;
+        alignmentQueued = true;
+        // WPF can resize the layered HWND while processing a DPI change.
+        Dispatcher.InvokeAsync(() =>
+        {
+            alignmentQueued = false;
+            if (IsVisible) AlignWithOwner();
+        }, DispatcherPriority.Loaded);
+    }
 
     private void AlignWithOwner()
     {
-        DesktopWindow.AlignWithOwner(this, Owner);
-        DesktopWindow.ClipSurface((FrameworkElement)Content, this);
+        var nativeClip = DesktopWindow.AlignWithOwner(this, Owner);
+        var surface = (FrameworkElement)Content;
+        if (nativeClip) surface.Clip = null;
+        else DesktopWindow.ClipSurface(surface, this);
         chrome.Width = Math.Min(preferredWidth, Math.Max(250, Owner.ActualWidth - 32));
         chrome.MaxHeight = Math.Max(245, Owner.ActualHeight - (drawer ? 18 : 32));
     }
@@ -230,11 +258,11 @@ internal sealed class FormWindow : Window
         button.IsDefault = true;
     }
 
-    public Button FooterButton(string label, string? style, Action action)
+    public Button FooterButton(string label, string? style, Action action, string? icon = null, bool leading = false)
     {
-        var button = MainWindow.ActionButton(Lang.T(label), null, style, action);
-        button.Margin = new Thickness(5, 0, 0, 0);
-        footer.Children.Add(button);
+        var button = MainWindow.ActionButton(Lang.T(label), icon, style, action);
+        if (!leading) button.Margin = new Thickness(5, 0, 0, 0);
+        (leading ? leadingFooter : footer).Children.Add(button);
         return button;
     }
 
@@ -247,7 +275,7 @@ internal sealed class FormWindow : Window
             var save = prepare();
             saving = true;
             Body.IsEnabled = false;
-            footer.IsEnabled = false;
+            footer.IsEnabled = leadingFooter.IsEnabled = false;
             await Task.Run(save);
             saving = false;
             Dismiss(true);
@@ -261,7 +289,7 @@ internal sealed class FormWindow : Window
         {
             saving = false;
             Body.IsEnabled = true;
-            footer.IsEnabled = true;
+            footer.IsEnabled = leadingFooter.IsEnabled = true;
         }
     }
 

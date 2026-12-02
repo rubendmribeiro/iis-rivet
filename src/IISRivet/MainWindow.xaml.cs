@@ -12,7 +12,7 @@ namespace IISRivet;
 
 public partial class MainWindow : Window
 {
-    private enum Page { Sites, Pools, Settings }
+    private enum Page { Sites, Pools, Logs, Settings }
     private readonly IIisService iis;
     private readonly IJobService scheduler;
     private readonly bool demo;
@@ -45,7 +45,7 @@ public partial class MainWindow : Window
                 (source != SearchBox && !SearchBox.IsAncestorOf(source)))) SetSearch(false);
         };
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); Feedback.Visibility = Visibility.Collapsed; };
-        Closed += (_, _) => toastTimer.Stop();
+        Closed += (_, _) => { toastTimer.Stop(); logRead?.Cancel(); };
         DemoBadge.Visibility = demo ? Visibility.Visible : Visibility.Collapsed;
         StateChanged += (_, _) =>
         {
@@ -57,7 +57,9 @@ public partial class MainWindow : Window
             if (key.Key == Key.F5 && page != Page.Settings)
             {
                 key.Handled = true;
-                _ = Refresh(PageButtons.Children.OfType<Button>().FirstOrDefault());
+                var button = PageButtons.Children.OfType<Button>().FirstOrDefault();
+                if (page == Page.Logs && iisReadiness?.Ready != false) _ = RefreshLogs(button);
+                else _ = Refresh(button);
             }
             if (key.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && page != Page.Settings
                 && iisReadiness?.Ready != false)
@@ -146,6 +148,7 @@ public partial class MainWindow : Window
     private void Navigate(Page destination)
     {
         if (page == destination) return;
+        if (page == Page.Logs) LeaveLogsPage();
         page = destination;
         Feedback.Visibility = Visibility.Collapsed;
         SetSearch(false, clear: true);
@@ -166,21 +169,31 @@ public partial class MainWindow : Window
         NavigationBottom.Children.Clear();
         AddNavigation(Navigation, Page.Sites, "Sites", "globe-alt");
         AddNavigation(Navigation, Page.Pools, "Application Pools", "server-stack");
+        AddNavigation(Navigation, Page.Logs, "Logs", "command-line");
         AddNavigation(NavigationBottom, Page.Settings, "Definições", "cog-6-tooth");
-        PageTitle.Text = page switch { Page.Sites => T("Sites"), Page.Pools => T("Application Pools"), _ => T("Definições") };
+        PageTitle.Text = page switch
+        {
+            Page.Sites => T("Sites"), Page.Pools => T("Application Pools"), Page.Logs => T("Logs"), _ => T("Definições")
+        };
         var settings = page == Page.Settings;
         var setup = !settings && iisReadiness?.Ready == false;
+        var logs = !setup && page == Page.Logs;
         SetupBrand.Visibility = IisSetup.Visibility = setup ? Visibility.Visible : Visibility.Collapsed;
         Sidebar.Visibility = PageContent.Visibility = setup ? Visibility.Collapsed : Visibility.Visible;
-        SearchBox.Visibility = Table.Visibility = settings || setup ? Visibility.Collapsed : Visibility.Visible;
+        PageTitle.Visibility = setup ? Visibility.Collapsed : Visibility.Visible;
+        PageToolbar.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        SearchBox.Visibility = settings || setup ? Visibility.Collapsed : Visibility.Visible;
+        Table.Visibility = settings || setup || logs ? Visibility.Collapsed : Visibility.Visible;
         Settings.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+        LogConsole.Visibility = LogFilters.Visibility = logs ? Visibility.Visible : Visibility.Collapsed;
         PageButtons.Children.Clear();
         if (settings) { RenderSettings(); return; }
         if (setup) { RenderIisSetup(iisReadiness!); return; }
 
-        FilterHint.Text = page == Page.Sites ? T("Pesquisar sites") : T("Pesquisar pools");
+        FilterHint.Text = page switch { Page.Sites => T("Pesquisar sites"), Page.Logs => T("Pesquisar registos"), _ => T("Pesquisar pools") };
         AutomationProperties.SetName(FilterText, FilterHint.Text);
         UpdateSearchIndicator();
+        if (logs) { RenderLogsPage(); return; }
         PageButtons.Children.Add(IconButton(T("Atualizar"), "arrow-path", async button => await Refresh(button)));
         var create = page == Page.Sites
             ? ToolbarIcon(T("Novo site"), "plus", async () =>
@@ -211,15 +224,15 @@ public partial class MainWindow : Window
 
     private void RenderRows()
     {
-        if (!ready || page == Page.Settings) return;
+        if (!ready || page is not (Page.Sites or Page.Pools)) return;
         TableRows.Children.Clear();
         var filter = FilterText.Text.Trim();
-        var header = RowGrid();
+        var header = RowGrid(page == Page.Sites);
         header.Margin = new Thickness(12, 8, 12, 8);
         var name = Txt(T("Nome"), 11, "Muted", true);
         name.Margin = new Thickness(3, 0, 0, 0);
         Put(header, name, 0);
-        Put(header, Txt(page == Page.Sites ? T("Binding") : "Runtime", 11, "Muted", true), 1);
+        if (page == Page.Sites) Put(header, Txt(T("Binding"), 11, "Muted", true), 1);
         Put(header, Txt(T("Estado"), 11, "Muted", true), 2);
         ColumnHead.Content = header;
         if (page == Page.Sites)
@@ -239,7 +252,7 @@ public partial class MainWindow : Window
         {
             foreach (var pool in pools.Where(pool => Matches(filter, pool.Name)))
             {
-                AddRow(pool.Name, pool.Runtime.Length == 0 ? T("Sem CLR") : $".NET CLR {pool.Runtime}", pool.State, "server-stack",
+                AddRow(pool.Name, null, pool.State, "server-stack",
                     async () => await ResourceWindow.Pool(this, iis, pool), () => iis.SetPoolRunning(pool.Name, !pool.State.Running()),
                     () => Ask(T("Parar pool"), Format("Parar «{0}»? As aplicações deste pool são afetadas.", pool.Name)));
             }
@@ -254,7 +267,7 @@ public partial class MainWindow : Window
         }
     }
 
-    private void AddRow(string title, string value, ServerState state, string icon, Action details, Action power,
+    private void AddRow(string title, string? value, ServerState state, string icon, Action details, Action power,
         Func<bool> confirmStop, Uri? url = null)
     {
         if (TableRows.Children.Count > 0)
@@ -263,17 +276,20 @@ public partial class MainWindow : Window
             divider.Margin = new Thickness(10, 0, 10, 0);
             TableRows.Children.Add(divider);
         }
-        var grid = RowGrid();
+        var grid = RowGrid(value is not null);
         grid.Margin = new Thickness(10, 2, 10, 2);
         var rowName = ActionButton(title, icon, "RowTitle", details);
         rowName.HorizontalContentAlignment = HorizontalAlignment.Left;
         rowName.Foreground = Brush("Text");
         rowName.Padding = new Thickness(5, 0, 7, 0);
         Put(grid, rowName, 0);
-        var address = Txt(value, 12, "Muted", false, false);
-        address.FontFamily = (FontFamily)FindResource("MonoFont");
-        address.Margin = new Thickness(0, 0, 8, 0);
-        Put(grid, address, 1);
+        if (value is not null)
+        {
+            var address = Txt(value, 12, "Muted", false, false);
+            address.FontFamily = (FontFamily)FindResource("MonoFont");
+            address.Margin = new Thickness(0, 0, 8, 0);
+            Put(grid, address, 1);
+        }
         var status = new StackPanel { Orientation = Orientation.Horizontal };
         status.Children.Add(StatusDot(state));
         status.Children.Add(Txt(T(state.Label()), 11, "Muted", false, false));
@@ -537,11 +553,11 @@ public partial class MainWindow : Window
         return T(string.Join(" ", error.Message.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Take(4)));
     }
 
-    private static Grid RowGrid()
+    private static Grid RowGrid(bool showBinding)
     {
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = showBinding ? new GridLength(1, GridUnitType.Star) : new GridLength(0) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(108) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(89) });
         return grid;
@@ -586,7 +602,8 @@ public partial class MainWindow : Window
     {
         if (!ready) return;
         UpdateSearchIndicator();
-        RenderRows();
+        if (page == Page.Logs) RenderLogRows();
+        else RenderRows();
     }
     private void MinimizeWindow(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
     private void MaximizeWindow(object sender, RoutedEventArgs e)

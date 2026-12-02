@@ -15,6 +15,7 @@ internal sealed class ResourceWindow
     private readonly FormWindow form;
     private readonly long? siteId;
     private readonly string? poolKey;
+    private readonly Button? removeSiteButton;
     private readonly HashSet<string> changedPools = new(StringComparer.OrdinalIgnoreCase);
     private Section active;
     private bool closed;
@@ -29,6 +30,8 @@ internal sealed class ResourceWindow
         poolKey = pool?.Name;
         form = new FormWindow(main, site?.Name ?? pool!.Name, cancel: "Fechar",
             width: site is null ? 520 : 580, drawer: true) { MinHeight = 282 };
+        if (site is not null)
+            removeSiteButton = form.FooterButton("Remover site", "DangerButton", async () => await RemoveSite(site.Id), "trash", leading: true);
         BuildTabs(site is not null);
         form.Closed += (_, _) => closed = true;
         form.Loaded += async (_, _) => await Render();
@@ -79,12 +82,12 @@ internal sealed class ResourceWindow
         {
             var count = main.Pool(name)?.Sites;
             var title = siteName is null ? T("Variáveis") : name;
-            AddSection(title, Icon("Nova variável", "plus", async () => await Edit(null)));
+            AddSection(title, Icon("Nova variável", "plus", async () => await Edit(null)), inline: true);
             if (siteName is not null && count > 1)
                 Notice(Format("Pool partilhado por {0} sites.", count.Value));
             if (entries.Count == 0) Notice(T("Sem variáveis."));
             foreach (var variable in entries)
-                AddRow(variable.Name, "••••••••", Icon("Editar variável", "pencil-square", async () => await Edit(variable)));
+                AddRow(variable.Name, "••••••••", Icon("Editar variável", "pencil", async () => await Edit(variable)));
 
             async Task Edit(VariableInfo? variable)
             {
@@ -97,7 +100,7 @@ internal sealed class ResourceWindow
 
     private void BuildTabs(bool hasSite)
     {
-        var tabs = new TabControl { Style = StyleFor("DetailTabs"), Margin = new Thickness(9, 0, 12, 0) };
+        var tabs = new TabControl { Style = StyleFor("DetailTabs"), Margin = new Thickness(9, 3, 12, 0) };
         AddTab(Section.General, "Geral", "adjustments-horizontal");
         AddTab(Section.Variables, "Variáveis", "variable");
         if (hasSite) AddTab(Section.Cron, "Cron", "clock");
@@ -129,18 +132,18 @@ internal sealed class ResourceWindow
 
     private async Task SiteDetails(SiteInfo site, int render)
     {
-        AddSection("Configuração", Button("Editar site", "pencil-square", async () =>
+        AddSection("Configuração", Icon("Editar site", "pencil", async () =>
         {
             if (Editors.Site(form, iis, site, main.Pools, out _)) { await main.Reload(); await Render(); }
         }));
         AddField("Pasta física", site.Directory);
         AddField("Application pool", site.Pool);
         AddField("Arranque automático", T(site.AutoStart ? "Sim" : "Não"));
-        AddSection("Bindings", Button("Adicionar binding", "plus", async () => await Binding(site, null)), true);
+        AddSection("Bindings", Icon("Adicionar binding", "plus", async () => await Binding(site, null)), true);
         var certificates = new List<(BindingInfo Binding, Hero Badge)>();
         foreach (var binding in site.Bindings)
         {
-            var edit = Icon("Editar binding", "pencil-square", async () => await Binding(site, binding));
+            var edit = Icon("Editar binding", "pencil", async () => await Binding(site, binding));
             edit.IsEnabled = binding.CanEdit;
             var id = binding.Information;
             var actions = new StackPanel { Orientation = Orientation.Horizontal };
@@ -165,14 +168,6 @@ internal sealed class ResourceWindow
             }));
         if (main.Pool(site.Pool) is { State: ServerState.Running } associatedPool)
             operations.Children.Add(RecycleButton(associatedPool));
-        operations.Children.Add(Button("Remover site", "trash", async () =>
-        {
-            await main.Reload();
-            if (main.JobsError is not null) { await Render(main.JobsError, true); return; }
-            if (main.Jobs(site.Id).Count > 0) { await Render(T("Remova os crons do site antes de o remover."), true); return; }
-            if (Confirm("Remover site", Format("Remover «{0}» do IIS? Os ficheiros e o application pool são mantidos.", site.Name)))
-                await Change(() => iis.DeleteSite(site.Id));
-        }, "DangerButton"));
         form.Body.Children.Add(operations);
         if (certificates.Count == 0) return;
         var checkedTls = await main.LoadData(() => certificates.Select(item => iis.CheckTls(item.Binding)).ToArray());
@@ -189,6 +184,22 @@ internal sealed class ResourceWindow
             hit.ToolTip = label;
             AutomationProperties.SetName(hit, label);
         }
+    }
+
+    private async Task RemoveSite(long id)
+    {
+        SetActionsEnabled(false);
+        try
+        {
+            await main.Reload();
+            if (closed) return;
+            if (main.Site(id) is not { } site) { await Render(); return; }
+            if (main.JobsError is not null) { await Render(main.JobsError, true); return; }
+            if (main.Jobs(id).Count > 0) { await Render(T("Remova os crons do site antes de o remover."), true); return; }
+            if (Confirm("Remover site", Format("Remover «{0}» do IIS? Os ficheiros e o application pool são mantidos.", site.Name)))
+                await Change(() => iis.DeleteSite(id));
+        }
+        finally { if (!closed) SetActionsEnabled(true); }
     }
 
     private void PoolDetails(PoolInfo pool)
@@ -276,7 +287,7 @@ internal sealed class ResourceWindow
             controls.Children.Add(run);
             controls.Children.Add(Icon(job.Enabled ? "Desativar" : "Ativar", job.Enabled ? "pause" : "power", async () =>
                 await Change(() => scheduler!.Execute(job.Key, job.Enabled ? JobOperation.Disable : JobOperation.Enable))));
-            var edit = Icon("Editar cron", "pencil-square", async () =>
+            var edit = Icon("Editar cron", "pencil", async () =>
             {
                 if (Editors.HttpJob(form, scheduler!, site, job)) { await main.Reload(); await Render(); }
             });
@@ -304,10 +315,10 @@ internal sealed class ResourceWindow
 
     private async Task Load<T>(Func<T> read, Func<T, bool> show)
     {
-        form.Body.IsEnabled = false;
+        SetActionsEnabled(false);
         var result = await main.LoadData(read);
         if (closed) return;
-        form.Body.IsEnabled = true;
+        SetActionsEnabled(true);
         if (result.Error is not null) { await Render(result.Error, true); return; }
         if (show(result.Value!)) { await main.Reload(); await Render(); }
     }
@@ -316,18 +327,24 @@ internal sealed class ResourceWindow
 
     private async Task Change(Func<string?> action, Button? progress = null)
     {
-        form.Body.IsEnabled = false;
+        SetActionsEnabled(false);
         if (progress is not null) StartProgress(progress);
         var operation = main.LoadData(action);
         if (progress is not null) await Task.WhenAll(operation, Task.Delay(320));
         var result = await operation;
         await main.Reload();
         if (closed) return;
-        form.Body.IsEnabled = true;
+        SetActionsEnabled(true);
         await Render(result.Error ?? result.Value, result.Error is not null);
     }
 
-    private void AddSection(string title, FrameworkElement? action, bool divider = false)
+    private void SetActionsEnabled(bool enabled)
+    {
+        form.Body.IsEnabled = enabled;
+        if (removeSiteButton is not null) removeSiteButton.IsEnabled = enabled;
+    }
+
+    private void AddSection(string title, FrameworkElement? action, bool divider = false, bool inline = false)
     {
         if (divider)
         {
@@ -336,6 +353,15 @@ internal sealed class ResourceWindow
             form.Body.Children.Add(line);
         }
         var row = new DockPanel { MinHeight = 28, LastChildFill = true, Margin = new Thickness(0, 0, 0, 4) };
+        if (inline && action is not null)
+        {
+            row.LastChildFill = false;
+            row.Children.Add(Txt(T(title), 13, "Text", true));
+            action.Margin = new Thickness(6, 0, 0, 0);
+            row.Children.Add(action);
+            form.Body.Children.Add(row);
+            return;
+        }
         if (action is not null) { DockPanel.SetDock(action, Dock.Right); row.Children.Add(action); }
         row.Children.Add(Txt(T(title), 13, "Text", true));
         form.Body.Children.Add(row);
@@ -354,7 +380,7 @@ internal sealed class ResourceWindow
     private void AddRow(string title, string detail, FrameworkElement action)
     {
         var border = new Border { Background = Brush("Inset"), CornerRadius = new CornerRadius(6),
-            Padding = new Thickness(8, 5, 5, 5), Margin = new Thickness(0, 0, 0, 4) };
+            Padding = new Thickness(10, 8, 7, 8), Margin = new Thickness(0, 0, 0, 5) };
         var row = new DockPanel { LastChildFill = true };
         action.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(action, Dock.Right);

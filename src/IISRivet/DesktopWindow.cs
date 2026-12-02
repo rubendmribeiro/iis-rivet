@@ -22,13 +22,33 @@ internal static class DesktopWindow
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool SetWindowPos(nint window, nint insertAfter, int x, int y, int width, int height, uint flags);
 
-    internal static void AlignWithOwner(Window window, Window owner)
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    private static extern int DeleteObject(nint handle);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int GetWindowRgn(nint window, nint region);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern int SetWindowRgn(nint window, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
+
+    internal static bool AlignWithOwner(Window window, Window owner)
     {
         const uint noZOrderOrActivation = 0x0004 | 0x0010;
         var target = new WindowInteropHelper(window).Handle;
         var source = new WindowInteropHelper(owner).Handle;
-        if (target != 0 && source != 0 && GetWindowRect(source, out var area))
-            SetWindowPos(target, 0, area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top, noZOrderOrActivation);
+        if (target == 0 || source == 0 || !GetWindowRect(source, out var area)) return false;
+        SetWindowPos(target, 0, area.Left, area.Top, area.Right - area.Left, area.Bottom - area.Top, noZOrderOrActivation);
+
+        var region = CreateRectRgn(0, 0, 0, 0);
+        if (region == 0) return false;
+        if (GetWindowRgn(source, region) != 0 && SetWindowRgn(target, region, true) != 0)
+            return true; // Windows owns the region after SetWindowRgn succeeds.
+        DeleteObject(region);
+        SetWindowRgn(target, 0, true);
+        return false;
     }
 
     internal static void ClipSurface(FrameworkElement surface, Window window)

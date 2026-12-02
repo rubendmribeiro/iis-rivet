@@ -10,6 +10,8 @@ namespace IISRivet;
 internal sealed class IisService(Func<ServerManager>? openConfiguration = null) : IIisService
 {
     public IisReadiness Readiness() => IisReadiness.Detect();
+
+    public IisLogResult Logs(LogScope scope, CancellationToken cancellation) => IisLogs.Read(Open, scope, cancellation);
     public Task<IisInstallOutcome> InstallIis()
     {
         var current = Readiness();
