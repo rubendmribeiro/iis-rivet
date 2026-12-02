@@ -16,6 +16,7 @@ internal sealed class FormWindow : Window
     private readonly Border chrome;
     private readonly Border scrim;
     private readonly bool drawer;
+    private readonly double preferredWidth;
     private bool saving;
     private bool dismissing;
     public StackPanel Body { get; } = new();
@@ -29,14 +30,11 @@ internal sealed class FormWindow : Window
         Title = Lang.T(title);
         Icon = owner.Icon;
         this.drawer = drawer;
-        WindowStartupLocation = WindowStartupLocation.Manual;
+        preferredWidth = width;
+        WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ShowInTaskbar = false;
         Width = owner.ActualWidth;
         Height = owner.ActualHeight;
-        var source = PresentationSource.FromVisual(owner);
-        var origin = source?.CompositionTarget?.TransformFromDevice.Transform(owner.PointToScreen(new Point())) ?? new Point(owner.Left, owner.Top);
-        Left = origin.X;
-        Top = origin.Y;
         ResizeMode = ResizeMode.NoResize;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
@@ -44,6 +42,8 @@ internal sealed class FormWindow : Window
         FontFamily = new FontFamily("Segoe UI");
         FontSize = 13;
         UseLayoutRounding = true;
+        SnapsToDevicePixels = true;
+        TextOptions.SetTextFormattingMode(this, TextFormattingMode.Display);
         Language = owner.Language;
         var shell = new DockPanel { LastChildFill = true };
         chrome = new Border
@@ -74,7 +74,7 @@ internal sealed class FormWindow : Window
         shell.Children.Add(bottom);
 
         var titleRow = new DockPanel { LastChildFill = true, Margin = new Thickness(12, 6, 8, 5) };
-        var closeIcon = MainWindow.IconButton(Lang.T("Fechar"), "x-mark", () => Dismiss(false), true);
+        var closeIcon = MainWindow.IconButton(Lang.T("Fechar"), "x-mark", () => Dismiss(false));
         DockPanel.SetDock(closeIcon, Dock.Right);
         titleRow.Children.Add(closeIcon);
         Heading = MainWindow.Txt(Title, 17, "Text", true);
@@ -99,6 +99,7 @@ internal sealed class FormWindow : Window
         close.IsCancel = true;
         footer.Children.Add(close);
         Closing += (_, args) => args.Cancel = saving;
+        SourceInitialized += (_, _) => AlignWithOwner();
         PreviewKeyDown += (_, key) =>
         {
             if (key.Key != Key.Escape) return;
@@ -107,6 +108,7 @@ internal sealed class FormWindow : Window
         };
         Loaded += (_, _) =>
         {
+            AlignWithOwner();
             Body.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
             if (!SystemParameters.ClientAreaAnimation) return;
             scrim.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(150)));
@@ -125,12 +127,33 @@ internal sealed class FormWindow : Window
 
     public new bool? ShowDialog()
     {
-        var background = Owner is FormWindow overlay ? overlay.chrome : Owner.Content as FrameworkElement;
+        var owner = Owner;
+        var background = owner is FormWindow overlay ? overlay.chrome : owner.Content as FrameworkElement;
         var original = background?.Effect;
+        owner.LocationChanged += OwnerLocationChanged;
+        owner.SizeChanged += OwnerSizeChanged;
+        owner.DpiChanged += OwnerDpiChanged;
         if (background is not null && RenderCapability.Tier >= 0x10000)
             background.Effect = new BlurEffect { Radius = 3, RenderingBias = RenderingBias.Performance };
         try { return base.ShowDialog(); }
-        finally { if (background is not null) background.Effect = original; }
+        finally
+        {
+            owner.LocationChanged -= OwnerLocationChanged;
+            owner.SizeChanged -= OwnerSizeChanged;
+            owner.DpiChanged -= OwnerDpiChanged;
+            if (background is not null) background.Effect = original;
+        }
+    }
+
+    private void OwnerLocationChanged(object? sender, EventArgs e) => AlignWithOwner();
+    private void OwnerSizeChanged(object sender, SizeChangedEventArgs e) => AlignWithOwner();
+    private void OwnerDpiChanged(object sender, DpiChangedEventArgs e) => AlignWithOwner();
+
+    private void AlignWithOwner()
+    {
+        DesktopWindow.AlignWithOwner(this, Owner);
+        chrome.Width = Math.Min(preferredWidth, Math.Max(250, Owner.ActualWidth - 32));
+        chrome.MaxHeight = Math.Max(245, Owner.ActualHeight - (drawer ? 18 : 32));
     }
 
     private void Dismiss(bool result)

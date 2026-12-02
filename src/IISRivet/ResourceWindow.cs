@@ -1,12 +1,14 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using static IISRivet.MainWindow;
 
 namespace IISRivet;
 
 internal sealed class ResourceWindow
 {
-    private enum Section { General, Variables, Cron }
+    private enum Section { General, Variables, Cron, Sites }
     private readonly MainWindow main;
     private readonly IIisService iis;
     private readonly IJobService? scheduler;
@@ -24,7 +26,9 @@ internal sealed class ResourceWindow
         this.scheduler = scheduler;
         siteId = site?.Id;
         poolKey = pool?.Name;
-        form = new FormWindow(main, site?.Name ?? pool!.Name, cancel: "Fechar", width: 610) { MinHeight = 282 };
+        form = new FormWindow(main, site?.Name ?? pool!.Name, cancel: "Fechar",
+            width: site is null ? 520 : 610, drawer: site is null) { MinHeight = 282 };
+        BuildTabs(site is not null);
         form.Closed += (_, _) => closed = true;
         form.Loaded += async (_, _) => await Render();
     }
@@ -43,16 +47,17 @@ internal sealed class ResourceWindow
         var pool = poolKey is not null ? main.Pool(poolKey) : null;
         if (site is null && pool is null) { form.Close(); return; }
         form.Heading.Text = form.Title = site?.Name ?? pool!.Name;
-        BuildTabs(site is not null);
         form.Body.Children.Clear();
         if (message is not null) Notice(message, isError);
         if (active == Section.General)
         {
-            if (site is not null) SiteDetails(site);
+            if (site is not null) await SiteDetails(site, render);
             else PoolDetails(pool!);
         }
         else if (active == Section.Cron && site is not null)
             Cron(site);
+        else if (active == Section.Sites && pool is not null)
+            PoolSites(pool);
         else
         {
             var name = site?.Pool ?? pool!.Name;
@@ -67,10 +72,10 @@ internal sealed class ResourceWindow
         {
             var count = main.Pool(name)?.Sites;
             var title = siteName is null ? T("Variáveis") : name;
-            AddSection(title, Button("Nova variável", "plus", async () =>
+            AddSection(title, Icon("Nova variável", "plus", async () =>
             {
                 if (Editors.Variable(form, iis, name, null)) await Render();
-            }, "Primary"));
+            }));
             if (siteName is not null && count > 1)
                 Notice(Format("Pool partilhado por {0} sites.", count.Value));
             if (entries.Count == 0) Notice(T("Sem variáveis."));
@@ -85,26 +90,37 @@ internal sealed class ResourceWindow
 
     private void BuildTabs(bool hasSite)
     {
-        form.HeaderBelow.Children.Clear();
-        var tabs = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(12, 0, 12, 6) };
+        var tabs = new TabControl { Style = StyleFor("DetailTabs"), Margin = new Thickness(9, 0, 12, 0) };
         AddTab(Section.General, "Geral", "adjustments-horizontal");
         AddTab(Section.Variables, "Variáveis", "variable");
         if (hasSite) AddTab(Section.Cron, "Cron", "clock");
+        else AddTab(Section.Sites, "Sites", "globe-alt");
+        tabs.SelectedIndex = 0;
+        tabs.SelectionChanged += async (_, e) =>
+        {
+            if (ReferenceEquals(e.Source, tabs) && tabs.SelectedItem is TabItem { Tag: Section section } && section != active)
+            {
+                active = section;
+                await Render();
+                AnimatePage(form.Body);
+            }
+        };
         form.HeaderBelow.Children.Add(tabs);
 
         void AddTab(Section section, string label, string icon)
         {
-            var tab = Button(label, icon, async () => { if (active != section) { active = section; await Render(); } }, "QuietButton");
-            if (active == section)
-            {
-                tab.Background = Brush("Hover");
-                tab.Foreground = Brush("Text");
-            }
-            tabs.Children.Add(tab);
+            var tab = new TabItem { Style = StyleFor("DetailTab"), Tag = section };
+            var mark = new Hero { NameOfIcon = icon, Width = 14, Height = 14, Margin = new Thickness(0, 0, 6, 0) };
+            var title = Txt(T(label), 12, "Text", true, false);
+            mark.SetBinding(Hero.InkProperty, new Binding(nameof(Control.Foreground)) { Source = tab });
+            title.SetBinding(TextBlock.ForegroundProperty, new Binding(nameof(Control.Foreground)) { Source = tab });
+            tab.Header = new StackPanel { Orientation = Orientation.Horizontal, Children = { mark, title } };
+            AutomationProperties.SetName(tab, T(label));
+            tabs.Items.Add(tab);
         }
     }
 
-    private void SiteDetails(SiteInfo site)
+    private async Task SiteDetails(SiteInfo site, int render)
     {
         AddSection("Configuração", Button("Editar site", "pencil-square", async () =>
         {
@@ -114,21 +130,34 @@ internal sealed class ResourceWindow
         AddField("Application pool", site.Pool);
         AddField("Arranque automático", T(site.AutoStart ? "Sim" : "Não"));
         AddSection("Bindings", Button("Adicionar binding", "plus", async () => await Binding(site, null)), true);
+        var certificates = new List<(BindingInfo Binding, Hero Badge)>();
         foreach (var binding in site.Bindings)
         {
             var edit = Icon("Editar binding", "pencil-square", async () => await Binding(site, binding));
             edit.IsEnabled = binding.CanEdit;
             var id = binding.Information;
-            AddRow(binding.Protocol.ToUpperInvariant(), id, edit);
+            var actions = new StackPanel { Orientation = Orientation.Horizontal };
+            if (binding.Protocol == "https")
+            {
+                var lockIcon = new Hero { NameOfIcon = "lock-closed", Ink = Brush("Muted") };
+                var hit = new Border { Child = lockIcon, Width = 28, Background = System.Windows.Media.Brushes.Transparent,
+                    ToolTip = T("Certificado HTTPS não verificado") };
+                actions.Children.Add(hit);
+                certificates.Add((binding, lockIcon));
+            }
+            actions.Children.Add(edit);
+            AddRow(binding.Protocol.ToUpperInvariant(), id, actions);
         }
         AddSection("Operações", null, true);
         var operations = new WrapPanel();
         if (site.State is ServerState.Running or ServerState.Stopped)
-            operations.Children.Add(Button(site.State.Running() ? "Parar site" : "Iniciar site", "power", async () =>
+            operations.Children.Add(PowerButton(site.State.Running() ? "Parar site" : "Iniciar site", async button =>
             {
                 if (!site.State.Running() || Confirm("Parar site", Format("Parar «{0}»?", site.Name)))
-                    await Change(() => iis.SetSiteRunning(site.Id, !site.State.Running()));
+                    await Change(() => iis.SetSiteRunning(site.Id, !site.State.Running()), button);
             }));
+        if (main.Pool(site.Pool) is { State: ServerState.Running } associatedPool)
+            operations.Children.Add(RecycleButton(associatedPool, "Reciclar application pool"));
         operations.Children.Add(Button("Remover site", "trash", async () =>
         {
             await main.Reload();
@@ -138,6 +167,21 @@ internal sealed class ResourceWindow
                 await Change(() => iis.DeleteSite(site.Id));
         }, "DangerButton"));
         form.Body.Children.Add(operations);
+        if (certificates.Count == 0) return;
+        var checkedTls = await main.LoadData(() => certificates.Select(item => iis.CheckTls(item.Binding)).ToArray());
+        if (closed || render != renderVersion || checkedTls.Value is null) return;
+        for (var index = 0; index < certificates.Count; index++)
+        {
+            var icon = certificates[index].Badge;
+            var state = checkedTls.Value[index];
+            icon.NameOfIcon = state == TlsState.Invalid ? "lock-open" : "lock-closed";
+            icon.Ink = Brush(state == TlsState.Valid ? "Accent" : state == TlsState.Invalid ? "Danger" : "Muted");
+            var label = T(state == TlsState.Valid ? "Certificado HTTPS válido neste computador"
+                : state == TlsState.Invalid ? "Certificado HTTPS inválido ou em falta" : "Certificado HTTPS não verificado");
+            var hit = (Border)icon.Parent;
+            hit.ToolTip = label;
+            AutomationProperties.SetName(hit, label);
+        }
     }
 
     private void PoolDetails(PoolInfo pool)
@@ -151,30 +195,57 @@ internal sealed class ResourceWindow
             await Load(() => iis.Recycling(pool.Name), settings => Editors.Recycling(form, iis, pool, settings));
         }));
         if (pool.State.Running())
-            operations.Children.Add(Button("Reciclar agora", "arrow-path", async () =>
-            {
-                if (Confirm("Reciclar application pool", Format("Reciclar «{0}»? As aplicações deste pool são afetadas.", pool.Name)))
-                    await Change(() => iis.RecyclePool(pool.Name) == RecycleOutcome.Idle
-                        ? T("O pool estava ativo, sem processos para substituir.")
-                        : T("O IIS confirmou um novo processo."));
-            }));
+            operations.Children.Add(RecycleButton(pool, "Reciclar agora"));
         if (pool.State is ServerState.Running or ServerState.Stopped)
-            operations.Children.Add(Button(pool.State.Running() ? "Parar pool" : "Iniciar pool", "power", async () =>
+            operations.Children.Add(PowerButton(pool.State.Running() ? "Parar pool" : "Iniciar pool", async button =>
             {
                 if (!pool.State.Running() || Confirm("Parar pool", Format("Parar «{0}»? As aplicações deste pool são afetadas.", pool.Name)))
-                    await Change(() => iis.SetPoolRunning(pool.Name, !pool.State.Running()));
+                    await Change(() => iis.SetPoolRunning(pool.Name, !pool.State.Running()), button);
             }));
+        var remove = Button("Remover pool", "trash", async () =>
+        {
+            if (Confirm("Remover pool", Format("Remover «{0}»?", pool.Name)))
+                await Change(() => iis.RemovePool(pool.Name));
+        }, "DangerButton");
+        remove.IsEnabled = pool.Sites == 0;
+        if (!remove.IsEnabled)
+        {
+            remove.ToolTip = T("Este pool tem sites associados.");
+            ToolTipService.SetShowOnDisabled(remove, true);
+        }
+        operations.Children.Add(remove);
         form.Body.Children.Add(operations);
     }
+
+    private void PoolSites(PoolInfo pool)
+    {
+        AddSection("Sites associados", null);
+        if (pool.Sites == 0) Notice(T("Sem sites associados."));
+        foreach (var name in pool.AssociatedSites)
+        {
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(3, 5, 0, 5) };
+            row.Children.Add(new Hero { NameOfIcon = "globe-alt", Ink = Brush("Muted"), Margin = new Thickness(0, 0, 8, 0) });
+            row.Children.Add(Txt(name, 12));
+            form.Body.Children.Add(row);
+        }
+    }
+
+    private Button RecycleButton(PoolInfo pool, string label) => Button(label, "arrow-path", async () =>
+    {
+        if (Confirm("Reciclar application pool", Format("Reciclar «{0}»? As aplicações deste pool são afetadas.", pool.Name)))
+            await Change(() => iis.RecyclePool(pool.Name) == RecycleOutcome.Idle
+                ? T("O pool estava ativo, sem processos para substituir.")
+                : T("O IIS confirmou um novo processo."));
+    });
 
     private void Cron(SiteInfo site)
     {
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal };
         toolbar.Children.Add(Icon("Atualizar", "arrow-path", async () => { await main.Reload(); await Render(); }));
-        var add = Button("Novo cron", "plus", async () =>
+        var add = Icon("Novo cron", "plus", async () =>
         {
             if (Editors.HttpJob(form, scheduler!, site, null)) { await main.Reload(); await Render(); }
-        }, "Primary");
+        });
         add.IsEnabled = main.JobsError is null;
         toolbar.Children.Add(add);
         AddSection("Pedidos HTTP", toolbar);
@@ -226,12 +297,15 @@ internal sealed class ResourceWindow
         if (show(result.Value!)) { await main.Reload(); await Render(); }
     }
 
-    private Task Change(Action action) => Change(() => { action(); return null; });
+    private Task Change(Action action, Button? progress = null) => Change(() => { action(); return null; }, progress);
 
-    private async Task Change(Func<string?> action)
+    private async Task Change(Func<string?> action, Button? progress = null)
     {
         form.Body.IsEnabled = false;
-        var result = await main.LoadData(action);
+        if (progress is not null) StartProgress(progress);
+        var operation = main.LoadData(action);
+        if (progress is not null) await Task.WhenAll(operation, Task.Delay(320));
+        var result = await operation;
         await main.Reload();
         if (closed) return;
         form.Body.IsEnabled = true;
@@ -292,6 +366,6 @@ internal sealed class ResourceWindow
         return button;
     }
 
-    private static Button Icon(string label, string icon, Action click) => IconButton(T(label), icon, click, true);
+    private static Button Icon(string label, string icon, Action click) => IconButton(T(label), icon, click);
     private bool Confirm(string title, string prompt) => FormWindow.Confirm(form, title, prompt);
 }

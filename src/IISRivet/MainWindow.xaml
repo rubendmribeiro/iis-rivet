@@ -8,7 +8,7 @@
     Background="{DynamicResource Canvas}" FontFamily="Segoe UI" FontSize="13"
     TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" SnapsToDevicePixels="True">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="34" ResizeBorderThickness="7" GlassFrameThickness="0" CornerRadius="0"/>
+        <shell:WindowChrome CaptionHeight="34" ResizeBorderThickness="7" GlassFrameThickness="0" CornerRadius="8"/>
     </shell:WindowChrome.WindowChrome>
     <Border x:Name="Frame" Background="{DynamicResource Canvas}" BorderThickness="1" BorderBrush="{DynamicResource Line}">
         <Grid>
@@ -21,16 +21,25 @@
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
-            <Border Grid.ColumnSpan="2" Background="{DynamicResource Canvas}">
-                <Grid>
-                    <StackPanel Orientation="Horizontal" Margin="12,0" VerticalAlignment="Center">
+            <Border Grid.RowSpan="2" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+                <DockPanel LastChildFill="True">
+                    <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Height="34" Margin="12,0">
                         <local:Hero NameOfIcon="rivet-mark" Width="17" Height="17" Ink="{DynamicResource Text}" Margin="0,0,6,0"/>
                         <TextBlock Text="IIS Rivet" FontWeight="SemiBold" FontSize="12"/>
-                        <Border x:Name="DemoBadge" Background="{DynamicResource Hover}" CornerRadius="4" Padding="5,1"
+                        <Border x:Name="DemoBadge" Background="{DynamicResource Hover}" CornerRadius="4" Padding="5,1" VerticalAlignment="Center"
                             Margin="9,0,0,0" Visibility="Collapsed">
                             <TextBlock x:Name="DemoLabel" Style="{StaticResource MutedText}" FontSize="10"/>
                         </Border>
                     </StackPanel>
+                    <DockPanel Margin="9,9,9,10" LastChildFill="True">
+                        <StackPanel x:Name="Navigation" DockPanel.Dock="Top"/>
+                        <StackPanel x:Name="NavigationBottom" DockPanel.Dock="Bottom"/>
+                        <Grid/>
+                    </DockPanel>
+                </DockPanel>
+            </Border>
+            <Border Grid.Column="1" Background="{DynamicResource Canvas}">
+                <Grid>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
                         shell:WindowChrome.IsHitTestVisibleInChrome="True" Margin="0,0,4,0">
                         <Button x:Name="CaptionUpdate" Style="{StaticResource CaptionButton}" Click="OpenUpdates" Visibility="Collapsed">
@@ -49,15 +58,7 @@
                 </Grid>
             </Border>
 
-            <Border Grid.Row="1" Background="{DynamicResource Rail}" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
-                <DockPanel Margin="9,11,9,10" LastChildFill="True">
-                    <StackPanel x:Name="Navigation" DockPanel.Dock="Top"/>
-                    <StackPanel x:Name="NavigationBottom" DockPanel.Dock="Bottom"/>
-                    <Grid/>
-                </DockPanel>
-            </Border>
-
-            <Grid Grid.Row="1" Grid.Column="1" Margin="17,14,17,14">
+            <Grid x:Name="PageContent" Grid.Row="1" Grid.Column="1" Margin="17,14,17,14">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>
@@ -93,6 +94,10 @@
                     <ScrollViewer x:Name="Settings" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
                         Visibility="Collapsed">
                         <StackPanel x:Name="SettingsContent"/>
+                    </ScrollViewer>
+                    <ScrollViewer x:Name="IisSetup" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        Visibility="Collapsed">
+                        <ContentControl x:Name="IisSetupContent" HorizontalContentAlignment="Stretch"/>
                     </ScrollViewer>
                 </Grid>
 

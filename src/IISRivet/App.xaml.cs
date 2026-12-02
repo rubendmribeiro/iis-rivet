@@ -8,10 +8,11 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
-        var demo = e.Args.Contains("--demo", StringComparer.Ordinal);
+        var demoWithoutIis = e.Args.Contains("--demo-no-iis", StringComparer.Ordinal);
+        var demo = demoWithoutIis || e.Args.Contains("--demo", StringComparer.Ordinal);
         if (demo)
         {
-            var sample = new DemoService();
+            var sample = new DemoService(demoWithoutIis);
             MainWindow = new MainWindow(sample, sample, true);
         }
         else

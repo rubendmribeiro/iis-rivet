@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.IO;
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.RegularExpressions;
 using Microsoft.Web.Administration;
@@ -8,6 +9,8 @@ namespace IISRivet;
 
 internal sealed class IisService(Func<ServerManager>? openConfiguration = null) : IIisService
 {
+    public IisReadiness Readiness() => IisReadiness.Detect();
+
     private ServerManager Open()
     {
         if (openConfiguration is not null)
@@ -33,10 +36,11 @@ internal sealed class IisService(Func<ServerManager>? openConfiguration = null) 
     {
         using var manager = Open();
         var sitePools = manager.Sites.SelectMany(site => site.Applications
-                .Select(app => app.ApplicationPoolName).Distinct(StringComparer.OrdinalIgnoreCase))
-            .ToLookup(name => name, StringComparer.OrdinalIgnoreCase);
+                .Select(app => app.ApplicationPoolName).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(pool => (Pool: pool, Site: site.Name)))
+            .ToLookup(entry => entry.Pool, entry => entry.Site, StringComparer.OrdinalIgnoreCase);
         return manager.ApplicationPools.Select(pool => new PoolInfo(pool.Name, pool.ManagedRuntimeVersion,
-                ReadState(() => pool.State), sitePools[pool.Name].Count()))
+                ReadState(() => pool.State), sitePools[pool.Name].Order(StringComparer.CurrentCultureIgnoreCase).ToArray()))
             .OrderBy(pool => pool.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
 
@@ -172,6 +176,48 @@ internal sealed class IisService(Func<ServerManager>? openConfiguration = null) 
         manager.CommitChanges();
     }
 
+    public void RemovePool(string name)
+    {
+        using var manager = Open();
+        var pool = FindPool(manager, name);
+        if (manager.Sites.Any(site => site.Applications.Any(app => Same(app.ApplicationPoolName, name))))
+            throw new InvalidOperationException("Este pool tem sites associados.");
+        manager.ApplicationPools.Remove(pool);
+        manager.CommitChanges();
+    }
+
+    public TlsState CheckTls(BindingInfo binding)
+    {
+        if (binding.Protocol != "https" || (binding.SslFlags & 2) != 0 || !binding.CertificateReadable)
+            return TlsState.Unknown;
+        if (binding.Certificate is not { } identity) return TlsState.Invalid;
+        if (binding.BrowserUrl is not { } url) return TlsState.Unknown;
+        try
+        {
+            using var store = new X509Store(identity.Store, StoreLocation.LocalMachine);
+            store.Open(OpenFlags.ReadOnly | OpenFlags.OpenExistingOnly);
+            var certificates = store.Certificates;
+            try
+            {
+                var certificate = certificates.OfType<X509Certificate2>().FirstOrDefault(candidate =>
+                    string.Equals(candidate.Thumbprint, Convert.ToHexString(identity.Hash), StringComparison.OrdinalIgnoreCase));
+                if (certificate is null || !certificate.HasPrivateKey ||
+                    !certificate.MatchesHostname(url.IdnHost.Trim('[', ']'), allowCommonName: false))
+                    return TlsState.Invalid;
+                using var chain = new X509Chain(useMachineContext: true);
+                chain.ChainPolicy.DisableCertificateDownloads = true;
+                chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+                chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
+                return chain.Build(certificate) ? TlsState.Valid : TlsState.Invalid;
+            }
+            finally { foreach (var certificate in certificates) certificate.Dispose(); }
+        }
+        catch (Exception error) when (error is CryptographicException or UnauthorizedAccessException or ArgumentException)
+        {
+            return TlsState.Unknown;
+        }
+    }
+
     public void SetPoolRunning(string name, bool running)
     {
         using var manager = Open();
@@ -305,13 +351,19 @@ internal sealed class IisService(Func<ServerManager>? openConfiguration = null) 
         var port = int.TryParse(parts.Groups[2].Value, out var number) ? number : 0;
         var flags = binding.Protocol == "https" ? (int)binding.SslFlags : 0;
         CertificateInfo? certificate = null;
-        if (binding.Protocol == "https" && (flags & 2) == 0 && binding.CertificateHash is { Length: > 0 } hash)
+        var readable = true;
+        try
         {
-            var store = binding.CertificateStoreName ?? "My";
-            certificate = new CertificateInfo(store, hash, $"Certificado atual · {Convert.ToHexString(hash)[^8..]}");
+            if (binding.Protocol == "https" && (flags & 2) == 0 && binding.CertificateHash is { Length: > 0 } hash)
+            {
+                var store = binding.CertificateStoreName ?? "My";
+                certificate = new CertificateInfo(store, hash, $"Certificado atual · {Convert.ToHexString(hash)[^8..]}");
+            }
         }
+        catch (Exception error) when (error is InvalidOperationException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException)
+        { readable = false; }
         return new BindingInfo(binding.Protocol, parts.Groups[1].Value, port, parts.Groups[3].Value,
-            flags, certificate, binding.BindingInformation);
+            flags, certificate, binding.BindingInformation, readable);
     }
 
     private static void CheckBinding(ServerManager manager, long? id, Binding? previous, BindingInfo input)

@@ -14,7 +14,7 @@ internal static class Editors
     {
         var creating = site is null;
         var form = new FormWindow(owner, creating ? "Novo site" : "Editar site",
-            creating ? null : "Altere a aplicação raiz deste site.", width: creating ? 440 : 512, drawer: creating);
+            creating ? null : "Altere a aplicação raiz deste site.", width: 440, drawer: true);
         var siteName = form.TextField("Nome do site", site?.Name ?? "");
         var directory = BrowseFolder(form, "Pasta física", site?.Directory ?? "");
         var options = pools.Select(pool => new Choice<string>(pool.Name, pool.Name)).ToList();
@@ -148,7 +148,7 @@ internal static class Editors
 
     public static bool Recycling(Window owner, IIisService iis, PoolInfo pool, RecycleSettings current)
     {
-        var form = new FormWindow(owner, "Reciclagem automática", pool.Name);
+        var form = new FormWindow(owner, "Reciclagem automática", pool.Name, width: 470, drawer: true);
         var originalMinutes = current.Interval.TotalMinutes.ToString("0.########", CultureInfo.InvariantCulture);
         var interval = form.TextField("Intervalo em minutos (0 desativa a reciclagem por intervalo)", originalMinutes);
         var originalTimes = string.Join(", ", current.Times.Select(time => time.ToString(@"hh\:mm\:ss")));

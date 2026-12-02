@@ -22,6 +22,7 @@ public partial class MainWindow : Window
     private bool ready;
     private bool loading;
     private bool searchOpen;
+    private IisReadiness? iisReadiness;
     private IReadOnlyList<SiteInfo> sites = [];
     private IReadOnlyList<PoolInfo> pools = [];
     private IReadOnlyList<JobInfo> jobs = [];
@@ -48,7 +49,8 @@ public partial class MainWindow : Window
                 key.Handled = true;
                 _ = Refresh();
             }
-            if (key.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && page != Page.Settings)
+            if (key.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && page != Page.Settings
+                && iisReadiness?.Ready != false)
             {
                 key.Handled = true;
                 SetSearch(true);
@@ -72,6 +74,16 @@ public partial class MainWindow : Window
         Table.IsEnabled = false;
         try
         {
+            var detected = await Read(iis.Readiness);
+            iisReadiness = detected.Value;
+            if (iisReadiness?.Ready == false)
+            {
+                sites = [];
+                pools = [];
+                jobs = [];
+                sitesError = poolsError = jobsError = null;
+                return;
+            }
             var a = Read(iis.Sites);
             var b = Read(iis.Pools);
             var c = Read(scheduler.List);
@@ -85,8 +97,8 @@ public partial class MainWindow : Window
             loading = false;
             PageButtons.IsEnabled = true;
             Table.IsEnabled = true;
+            RenderPage();
         }
-        RenderPage();
     }
 
     private Task<(T? Value, string? Error)> Read<T>(Func<T> read) =>
@@ -98,14 +110,17 @@ public partial class MainWindow : Window
         catch (Exception error) { return (default, ErrorText(error)); }
     }
 
-    private async Task Change(Action action)
+    private async Task Change(Action action, Button power)
     {
         if (loading) return;
         loading = true;
+        StartProgress(power);
         Feedback.Visibility = Visibility.Collapsed;
         PageButtons.IsEnabled = false;
         Table.IsEnabled = false;
-        var result = await Read(() => { action(); return true; });
+        var operation = Read(() => { action(); return true; });
+        await Task.WhenAll(operation, Task.Delay(320));
+        var result = await operation;
         loading = false;
         PageButtons.IsEnabled = true;
         Table.IsEnabled = true;
@@ -120,6 +135,7 @@ public partial class MainWindow : Window
         Feedback.Visibility = Visibility.Collapsed;
         SetSearch(false);
         RenderPage();
+        AnimatePage(PageContent);
     }
 
     private void RenderPage()
@@ -138,10 +154,13 @@ public partial class MainWindow : Window
         AddNavigation(NavigationBottom, Page.Settings, "Definições", "cog-6-tooth");
         PageTitle.Text = page switch { Page.Sites => T("Sites"), Page.Pools => T("Application Pools"), _ => T("Definições") };
         var settings = page == Page.Settings;
-        SearchBox.Visibility = Table.Visibility = settings ? Visibility.Collapsed : Visibility.Visible;
+        var setup = !settings && iisReadiness?.Ready == false;
+        SearchBox.Visibility = Table.Visibility = settings || setup ? Visibility.Collapsed : Visibility.Visible;
         Settings.Visibility = settings ? Visibility.Visible : Visibility.Collapsed;
+        IisSetup.Visibility = setup ? Visibility.Visible : Visibility.Collapsed;
         PageButtons.Children.Clear();
         if (settings) { RenderSettings(); return; }
+        if (setup) { RenderIisSetup(iisReadiness!); return; }
 
         FilterHint.Text = page == Page.Sites ? T("Pesquisar sites") : T("Pesquisar pools");
         AutomationProperties.SetName(FilterText, FilterHint.Text);
@@ -156,7 +175,6 @@ public partial class MainWindow : Window
             {
                 if (Editors.Pool(this, iis, out _)) await Refresh();
             });
-        create.Style = StyleFor("Primary");
         create.IsEnabled = page == Page.Sites ? sitesError is null && poolsError is null : poolsError is null;
         PageButtons.Children.Add(create);
         RenderRows();
@@ -194,19 +212,12 @@ public partial class MainWindow : Window
             foreach (var site in sites.Where(site => Matches(filter, site.Name, site.Pool)
                          || site.Bindings.Any(binding => Matches(filter, binding.Information))))
             {
-                var binding = site.Bindings.FirstOrDefault(item => item.Protocol is "http" or "https") ?? site.Bindings.FirstOrDefault();
-                var endpoint = binding switch
-                {
-                    null => "–",
-                    { Port: 0 } => binding.Label,
-                    _ => $"{binding.Protocol}://{(binding.Host.Length == 0 ? binding.Address : binding.Host)}:{binding.Port}"
-                };
+                var binding = site.Bindings.FirstOrDefault(item => item.BrowserUrl is not null) ?? site.Bindings.FirstOrDefault();
+                var url = binding?.BrowserUrl;
+                var endpoint = url?.GetLeftPart(UriPartial.Authority) ?? binding?.Label ?? "–";
                 AddRow(site.Name, endpoint, site.State, "globe-alt", () => ResourceWindow.Site(this, iis, scheduler, site),
-                    async () =>
-                    {
-                        if (site.State.Running() && !Ask(T("Parar site"), Format("Parar «{0}»?", site.Name))) return;
-                        await Change(() => iis.SetSiteRunning(site.Id, !site.State.Running()));
-                    });
+                    () => iis.SetSiteRunning(site.Id, !site.State.Running()),
+                    () => Ask(T("Parar site"), Format("Parar «{0}»?", site.Name)), url);
             }
         }
         else
@@ -214,11 +225,8 @@ public partial class MainWindow : Window
             foreach (var pool in pools.Where(pool => Matches(filter, pool.Name)))
             {
                 AddRow(pool.Name, pool.Runtime.Length == 0 ? T("Sem CLR") : $".NET CLR {pool.Runtime}", pool.State, "server-stack",
-                    () => ResourceWindow.Pool(this, iis, pool), async () =>
-                    {
-                        if (pool.State.Running() && !Ask(T("Parar pool"), Format("Parar «{0}»? As aplicações deste pool são afetadas.", pool.Name))) return;
-                        await Change(() => iis.SetPoolRunning(pool.Name, !pool.State.Running()));
-                    });
+                    () => ResourceWindow.Pool(this, iis, pool), () => iis.SetPoolRunning(pool.Name, !pool.State.Running()),
+                    () => Ask(T("Parar pool"), Format("Parar «{0}»? As aplicações deste pool são afetadas.", pool.Name)));
             }
         }
         if (TableRows.Children.Count == 0)
@@ -231,7 +239,8 @@ public partial class MainWindow : Window
         }
     }
 
-    private void AddRow(string title, string value, ServerState state, string icon, Action details, Action power)
+    private void AddRow(string title, string value, ServerState state, string icon, Action details, Action power,
+        Func<bool> confirmStop, Uri? url = null)
     {
         if (TableRows.Children.Count > 0)
         {
@@ -250,14 +259,24 @@ public partial class MainWindow : Window
         address.FontFamily = (FontFamily)FindResource("MonoFont");
         address.Margin = new Thickness(0, 0, 8, 0);
         Put(grid, address, 1);
-        var status = StatusDot(state);
-        status.Margin = new Thickness(10, 0, 0, 0);
+        var status = new StackPanel { Orientation = Orientation.Horizontal };
+        status.Children.Add(StatusDot(state));
+        status.Children.Add(Txt(T(state.Label()), 11, "Muted", false, false));
         Put(grid, status, 2);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
-        var toggle = IconButton(T(state.Running() ? "Parar" : "Iniciar"), "power", power, true);
+        if (url is not null)
+            actions.Children.Add(IconButton(T("Abrir no navegador"), "arrow-top-right-on-square", () =>
+            {
+                try { DesktopWindow.OpenBrowser(url); }
+                catch (Exception error) { Toast(ErrorText(error), true); }
+            }));
+        var toggle = PowerButton(state.Running() ? "Parar" : "Iniciar", async button =>
+        {
+            if (!state.Running() || confirmStop()) await Change(power, button);
+        });
         toggle.IsEnabled = state is ServerState.Running or ServerState.Stopped;
         actions.Children.Add(toggle);
-        actions.Children.Add(IconButton(T("Gerir"), "ellipsis-horizontal", details, true));
+        actions.Children.Add(IconButton(T("Gerir"), "ellipsis-horizontal", details));
         Put(grid, actions, 3);
         TableRows.Children.Add(new Border { Style = StyleFor("RowSurface"), Child = grid });
     }
@@ -356,12 +375,14 @@ public partial class MainWindow : Window
         return button;
     }
 
-    internal static Button IconButton(string label, string icon, Action action, bool quiet = false)
+    internal static Button IconButton(string label, string icon, Action action) =>
+        IconButton(label, icon, _ => action());
+
+    private static Button IconButton(string label, string icon, Action<Button> action)
     {
-        var button = ActionButton(label, null, quiet ? "QuietButton" : null, action);
+        var button = new Button { Style = StyleFor("IconOnly") };
         Label(button, label);
-        button.Width = 32;
-        button.Padding = new Thickness(0);
+        button.Click += (_, _) => action(button);
         var glyph = new Hero { NameOfIcon = icon };
         glyph.SetBinding(Hero.InkProperty, new Binding(nameof(Control.Foreground)) { Source = button });
         button.Content = glyph;
@@ -371,10 +392,39 @@ public partial class MainWindow : Window
     private static Button ToolbarIcon(string label, string icon, Action action)
     {
         var button = IconButton(label, icon, action);
-        button.Width = 28;
-        button.MinHeight = 28;
-        button.Margin = new Thickness(0, 0, 5, 0);
+        button.Margin = new Thickness(0, 0, 2, 0);
         return button;
+    }
+
+    internal static Button PowerButton(string label, Action<Button> action) => IconButton(T(label), "power", action);
+
+    internal static void StartProgress(Button button)
+    {
+        var rotation = new RotateTransform();
+        var ring = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 7,1 A 6,6 0 1 1 1.8,4"),
+            Stroke = Brush("Text"), StrokeThickness = 1.6,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            RenderTransformOrigin = new Point(.5, .5), RenderTransform = rotation
+        };
+        var content = new Grid { Width = 14, Height = 14, Children = { ring } };
+        AutomationProperties.SetName(content, T("A atualizar o estado IIS…"));
+        button.Content = content;
+        if (SystemParameters.ClientAreaAnimation)
+            rotation.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(680))
+            { RepeatBehavior = RepeatBehavior.Forever });
+    }
+
+    internal static void AnimatePage(FrameworkElement content)
+    {
+        if (!SystemParameters.ClientAreaAnimation) return;
+        var shift = new TranslateTransform();
+        content.RenderTransform = shift;
+        var duration = TimeSpan.FromMilliseconds(170);
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(5, 0, duration) { EasingFunction = easing });
+        content.BeginAnimation(OpacityProperty, new DoubleAnimation(.55, 1, duration) { EasingFunction = easing });
     }
 
     private void SetSearch(bool show)
@@ -427,8 +477,8 @@ public partial class MainWindow : Window
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(60) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(71) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(108) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(89) });
         return grid;
     }
 

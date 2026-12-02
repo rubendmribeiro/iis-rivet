@@ -1,11 +1,12 @@
 namespace IISRivet;
 
-internal sealed class DemoService : IIisService, IJobService
+internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
 {
     private readonly List<SiteInfo> sites =
     [
         new(1, "Portal interno", "PortalPool", @"C:\sites\portal", true, ServerState.Running,
-            [new("https", "*", 443, "portal.exemplo.test", 1, new("My", [21, 33, 54], "Certificado de demonstração"))]),
+            [new("https", "*", 443, "portal.exemplo.test", 1, new("My", [21, 33, 54], "Certificado de demonstração")),
+             new("https", "*", 444, "portal-antigo.exemplo.test", 1), new("http", "*", 80, "portal.exemplo.test")]),
         new(2, "API de produção", "ApiPool", @"C:\sites\api", true, ServerState.Running,
             [new("http", "*", 8080, "api.exemplo.test")]),
         new(3, "Pré-produção", "StagingPool", @"C:\sites\staging", false, ServerState.Stopped,
@@ -15,10 +16,10 @@ internal sealed class DemoService : IIisService, IJobService
     ];
     private readonly List<PoolInfo> pools =
     [
-        new("PortalPool", "", ServerState.Running, 1),
-        new("ApiPool", "", ServerState.Running, 1),
-        new("StagingPool", "v4.0", ServerState.Stopped, 1),
-        new("DocsPool", "", ServerState.Running, 1)
+        new("PortalPool", "", ServerState.Running, []),
+        new("ApiPool", "", ServerState.Running, []),
+        new("StagingPool", "v4.0", ServerState.Stopped, []),
+        new("DocsPool", "", ServerState.Running, [])
     ];
     private readonly List<JobInfo> jobs =
     [
@@ -36,11 +37,15 @@ internal sealed class DemoService : IIisService, IJobService
     };
     private long nextId = 5;
 
+    public IisReadiness Readiness() => new(!noIis, !noIis, false);
     public IReadOnlyList<SiteInfo> Sites() => sites.ToArray();
     public IReadOnlyList<PoolInfo> Pools() => pools.Select(pool =>
-        pool with { Sites = sites.Count(site => site.Pool == pool.Name) }).ToArray();
+        pool with { AssociatedSites = sites.Where(site => string.Equals(site.Pool, pool.Name, StringComparison.OrdinalIgnoreCase))
+            .Select(site => site.Name).Order(StringComparer.CurrentCultureIgnoreCase).ToArray() }).ToArray();
     public IReadOnlyList<JobInfo> List() => jobs.ToArray();
     public IReadOnlyList<CertificateInfo> Certificates() => [new("My", [21, 33, 54], "Certificado de demonstração")];
+    public TlsState CheckTls(BindingInfo binding) => (binding.SslFlags & 2) != 0 ? TlsState.Unknown
+        : binding.Certificate is null ? TlsState.Invalid : TlsState.Valid;
 
     public void SaveSite(long? id, SiteInput input)
     {
@@ -92,7 +97,16 @@ internal sealed class DemoService : IIisService, IJobService
     {
         if (pools.Any(pool => string.Equals(pool.Name, name, StringComparison.OrdinalIgnoreCase)))
             throw new InvalidOperationException("Já existe um pool com esse nome.");
-        pools.Add(new PoolInfo(name, managed ? "v4.0" : "", ServerState.Running, 0));
+        pools.Add(new PoolInfo(name, managed ? "v4.0" : "", ServerState.Running, []));
+    }
+
+    public void RemovePool(string name)
+    {
+        if (sites.Any(site => string.Equals(site.Pool, name, StringComparison.OrdinalIgnoreCase)))
+            throw new InvalidOperationException("Este pool tem sites associados.");
+        pools.RemoveAt(PoolIndex(name));
+        variables.Remove(name);
+        recycling.Remove(name);
     }
 
     public void SetPoolRunning(string name, bool running)

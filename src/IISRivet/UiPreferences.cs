@@ -8,7 +8,7 @@ namespace IISRivet;
 
 internal enum Appearance { Dark, Oled, Light }
 
-internal sealed record UiPreferences(Appearance Theme = Appearance.Dark, string Language = "pt-PT")
+internal sealed record UiPreferences(Appearance Theme = Appearance.Dark, string Language = "en-US")
 {
     private static readonly string FilePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IIS Rivet", "settings.json");

@@ -9,7 +9,7 @@ internal static class Lang
         ("pt-PT", "Português (Portugal)"), ("en-US", "English"), ("es-ES", "Español"),
         ("fr-FR", "Français"), ("de-DE", "Deutsch"), ("it-IT", "Italiano")
     ];
-    public static string Language { get; set; } = "pt-PT";
+    public static string Language { get; set; } = "en-US";
     public static CultureInfo Culture => CultureInfo.GetCultureInfo(Language);
     public static string T(string value)
     {
@@ -170,6 +170,29 @@ internal static class Lang
         O IIS ainda não confirmou um novo processo para este pool.|IIS aún no ha confirmado un proceso nuevo para este grupo.|IIS n’a pas encore confirmé de nouveau processus pour ce pool.|IIS hat noch keinen neuen Prozess für diesen Pool bestätigt.|IIS non ha ancora confermato un nuovo processo per questo pool.
         O pool estava ativo, sem processos para substituir.|El grupo estaba activo, sin procesos que sustituir.|Le pool était actif sans processus à remplacer.|Der Pool war aktiv, aber es gab keine Prozesse zum Ersetzen.|Il pool era attivo, senza processi da sostituire.
         O IIS confirmou um novo processo.|IIS confirmó un proceso nuevo.|IIS a confirmé un nouveau processus.|IIS hat einen neuen Prozess bestätigt.|IIS ha confermato un nuovo processo.
+        Abrir no navegador|Abrir en el navegador|Ouvrir dans le navigateur|Im Browser öffnen|Apri nel browser
+        A atualizar o estado IIS…|Actualizando el estado de IIS…|Actualisation de l’état IIS…|IIS-Status wird aktualisiert…|Aggiornamento dello stato IIS…
+        Certificado HTTPS válido neste computador|Certificado HTTPS válido en este equipo|Certificat HTTPS valide sur cet ordinateur|HTTPS-Zertifikat auf diesem Computer gültig|Certificato HTTPS valido su questo computer
+        Certificado HTTPS inválido ou em falta|Certificado HTTPS no válido o ausente|Certificat HTTPS invalide ou manquant|HTTPS-Zertifikat ungültig oder fehlt|Certificato HTTPS non valido o mancante
+        Certificado HTTPS não verificado|Certificado HTTPS sin verificar|Certificat HTTPS non vérifié|HTTPS-Zertifikat nicht geprüft|Certificato HTTPS non verificato
+        Remover pool|Eliminar grupo|Supprimer le pool|Pool entfernen|Rimuovi pool
+        Este pool tem sites associados.|Este grupo tiene sitios asociados.|Des sites utilisent ce pool.|Dieser Pool wird von Websites verwendet.|Questo pool è associato a dei siti.
+        Sites associados|Sitios asociados|Sites associés|Zugeordnete Websites|Siti associati
+        Sem sites associados.|No hay sitios asociados.|Aucun site associé.|Keine Websites zugeordnet.|Nessun sito associato.
+        IIS não detetado|IIS no detectado|IIS non détecté|IIS nicht erkannt|IIS non rilevato
+        Ferramentas de gestão do IIS em falta|Faltan las herramientas de administración de IIS|Outils de gestion IIS manquants|IIS-Verwaltungstools fehlen|Strumenti di gestione IIS mancanti
+        Ative o servidor Web e as ferramentas de gestão para começar.|Active el servidor web y las herramientas de administración para empezar.|Activez le serveur web et les outils de gestion pour commencer.|Aktivieren Sie den Webserver und die Verwaltungstools.|Abilita il server Web e gli strumenti di gestione per iniziare.
+        Ative os scripts e ferramentas de gestão do IIS para continuar.|Active los scripts y herramientas de administración de IIS para continuar.|Activez les scripts et outils de gestion IIS pour continuer.|Aktivieren Sie die IIS-Verwaltungsskripts und -tools.|Abilita gli script e gli strumenti di gestione IIS per continuare.
+        Servidor Web (IIS)|Servidor web (IIS)|Serveur Web (IIS)|Webserver (IIS)|Server Web (IIS)
+        Scripts e ferramentas de gestão do IIS|Scripts y herramientas de administración de IIS|Scripts et outils de gestion IIS|IIS-Verwaltungsskripts und -tools|Script e strumenti di gestione IIS
+        Em falta|Falta|Absent|Fehlt|Mancante
+        Instalado|Instalado|Installé|Installiert|Installato
+        Abrir Funcionalidades do Windows|Abrir Características de Windows|Ouvrir les fonctionnalités Windows|Windows-Features öffnen|Apri Funzionalità Windows
+        Abrir Gestor de Servidores|Abrir Administrador del servidor|Ouvrir le Gestionnaire de serveur|Server-Manager öffnen|Apri Server Manager
+        Verificar novamente|Volver a comprobar|Vérifier à nouveau|Erneut prüfen|Verifica di nuovo
+        PowerShell como administrador|PowerShell como administrador|PowerShell en tant qu’administrateur|PowerShell als Administrator|PowerShell come amministratore
+        Copiar comando|Copiar comando|Copier la commande|Befehl kopieren|Copia comando
+        Comando copiado.|Comando copiado.|Commande copiée.|Befehl kopiert.|Comando copiato.
         """.Split('\n').Select(line => line.Trim().Split('|'))
         .ToDictionary(parts => parts[0], parts => parts[1..], StringComparer.Ordinal);
 
@@ -359,6 +382,31 @@ internal static class Lang
         O IIS ainda não confirmou um novo processo para este pool.|IIS has not confirmed a new process for this pool yet.
         O pool estava ativo, sem processos para substituir.|The pool was running with no processes to replace.
         O IIS confirmou um novo processo.|IIS confirmed a new process.
+        Abrir no navegador|Open in browser
+        A atualizar o estado IIS…|Updating IIS status…
+        Certificado HTTPS válido neste computador|HTTPS certificate valid on this computer
+        Certificado HTTPS inválido ou em falta|HTTPS certificate invalid or missing
+        Certificado HTTPS não verificado|HTTPS certificate not verified
+        Remover pool|Remove pool
+        Este pool tem sites associados.|This pool has associated sites.
+        Sites associados|Associated sites
+        Sem sites associados.|No associated sites.
+        O ambiente de trabalho do Windows não está disponível.|The Windows desktop is not available.
+        IIS não detetado|IIS not detected
+        Ferramentas de gestão do IIS em falta|IIS management tools missing
+        Ative o servidor Web e as ferramentas de gestão para começar.|Enable the web server and its management tools to get started.
+        Ative os scripts e ferramentas de gestão do IIS para continuar.|Enable IIS Management Scripts and Tools to continue.
+        Servidor Web (IIS)|Web Server (IIS)
+        Scripts e ferramentas de gestão do IIS|IIS Management Scripts and Tools
+        Em falta|Missing
+        Instalado|Installed
+        Abrir Funcionalidades do Windows|Open Windows Features
+        Abrir Gestor de Servidores|Open Server Manager
+        Verificar novamente|Check again
+        PowerShell como administrador|PowerShell as administrator
+        Copiar comando|Copy command
+        Comando copiado.|Command copied.
+        Abra o PowerShell como administrador e use o comando abaixo.|Open PowerShell as administrator and use the command below.
         """.Split('\n').Select(line => line.Trim().Split('|', 2))
         .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
 }

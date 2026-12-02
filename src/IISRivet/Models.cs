@@ -9,20 +9,35 @@ internal enum JobFrequency { Daily, Weekly, Interval }
 internal enum JobAccount { LocalService, CurrentUser }
 internal enum JobOperation { Run, Enable, Disable, Delete }
 internal enum RecycleOutcome { Replaced, Idle }
+internal enum TlsState { Valid, Invalid, Unknown }
 
 internal sealed record SiteInfo(long Id, string Name, string Pool, string Directory, bool AutoStart,
     ServerState State, IReadOnlyList<BindingInfo> Bindings);
 internal sealed record SiteInput(string Name, string Directory, string Pool, bool AutoStart, BindingInfo? InitialBinding);
-internal sealed record PoolInfo(string Name, string Runtime, ServerState State, int Sites);
+internal sealed record PoolInfo(string Name, string Runtime, ServerState State, IReadOnlyList<string> AssociatedSites)
+{
+    public int Sites => AssociatedSites.Count;
+}
 internal sealed record VariableInfo(string Name, string Value);
 internal sealed record RecycleSettings(TimeSpan Interval, IReadOnlyList<TimeSpan> Times);
 internal sealed record CertificateInfo(string Store, byte[] Hash, string Label);
 internal sealed record BindingInfo(string Protocol, string Address, int Port, string Host, int SslFlags = 0,
-    CertificateInfo? Certificate = null, string? OriginalInformation = null)
+    CertificateInfo? Certificate = null, string? OriginalInformation = null, bool CertificateReadable = true)
 {
     public string Information => OriginalInformation ?? $"{Address}:{Port}:{Host}";
     public string Label => $"{Protocol}  {Information}";
     public bool CanEdit => Protocol is "http" or "https" && SslFlags is 0 or 1;
+    public Uri? BrowserUrl
+    {
+        get
+        {
+            if (Protocol is not ("http" or "https") || Port is < 1 or > 65535) return null;
+            var host = Host.Length == 0 ? Address : Host;
+            if (host is "*" or "0.0.0.0" or "::" or "[::]" or "") host = "localhost";
+            if (host.Contains('*') || Uri.CheckHostName(host) == UriHostNameType.Unknown) return null;
+            return new UriBuilder(Protocol, host, Port).Uri;
+        }
+    }
 }
 
 internal sealed record HttpJob(long SiteId, string Url, string Method, string Header, string EnvironmentVariable);
@@ -36,6 +51,7 @@ internal sealed record JobInfo(string Name, string Url, string Schedule, bool En
 
 internal interface IIisService
 {
+    IisReadiness Readiness();
     IReadOnlyList<SiteInfo> Sites();
     IReadOnlyList<PoolInfo> Pools();
     void SaveSite(long? id, SiteInput input);
@@ -43,7 +59,9 @@ internal interface IIisService
     void SetSiteRunning(long id, bool running);
     void SaveBinding(long id, BindingInfo? previous, BindingInfo? input);
     IReadOnlyList<CertificateInfo> Certificates();
+    TlsState CheckTls(BindingInfo binding);
     void AddPool(string name, bool managed);
+    void RemovePool(string name);
     void SetPoolRunning(string name, bool running);
     RecycleOutcome RecyclePool(string name);
     IReadOnlyList<VariableInfo> Variables(string name);
