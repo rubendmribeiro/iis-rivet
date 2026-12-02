@@ -30,27 +30,27 @@ public partial class MainWindow : Window
     private string? poolsError;
     private string? jobsError;
 
-    internal MainWindow(IIisService iis, IJobService scheduler, bool demo, UiPreferences? initial = null)
+    internal MainWindow(IIisService iis, IJobService scheduler, bool demo, UiPreferences? initial = null, RemoteIisProfileStore? profileStore = null)
     {
         this.iis = iis;
         this.scheduler = scheduler;
         this.demo = demo;
+        remoteStore = profileStore ?? (demo ? null : new RemoteIisProfileStore());
         preferences = initial ?? (demo ? new UiPreferences() : UiPreferences.Load());
         preferences.Apply();
         InitializeComponent();
-        Frame.SizeChanged += (_, _) => DesktopWindow.ClipSurface(Frame, this);
+        SourceInitialized += (_, _) => DesktopWindow.RoundMainWindow(this, Frame);
         PreviewMouseDown += (_, args) =>
         {
             if (searchOpen && (args.OriginalSource is not Visual source ||
                 (source != SearchBox && !SearchBox.IsAncestorOf(source)))) SetSearch(false);
         };
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); Feedback.Visibility = Visibility.Collapsed; };
-        Closed += (_, _) => { toastTimer.Stop(); logRead?.Cancel(); };
+        Closed += (_, _) => { toastTimer.Stop(); logRead?.Cancel(); remoteLifetime.Cancel(); remoteLifetime.Dispose(); };
         DemoBadge.Visibility = demo ? Visibility.Visible : Visibility.Collapsed;
         StateChanged += (_, _) =>
         {
             MaximizeIcon.NameOfIcon = WindowState == WindowState.Maximized ? "square-2-stack" : "stop";
-            DesktopWindow.ClipSurface(Frame, this);
         };
         PreviewKeyDown += (_, key) =>
         {
@@ -59,10 +59,10 @@ public partial class MainWindow : Window
                 key.Handled = true;
                 var button = PageButtons.Children.OfType<Button>().FirstOrDefault();
                 if (page == Page.Logs && iisReadiness?.Ready != false) _ = RefreshLogs(button);
-                else _ = Refresh(button);
+                else _ = RefreshDashboard(button);
             }
             if (key.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && page != Page.Settings
-                && iisReadiness?.Ready != false)
+                && !IisSetup.IsVisible)
             {
                 key.Handled = true;
                 SetSearch(true);
@@ -74,10 +74,13 @@ public partial class MainWindow : Window
         RenderPage();
         Loaded += async (_, _) =>
         {
+            RestoreRemoteIis();
             if (!demo) _ = CheckUpdates();
             await Refresh();
         };
     }
+
+    private Task RefreshDashboard(Button? trigger) => Task.WhenAll(Refresh(trigger), RefreshRemoteIis());
 
     private async Task Refresh(Button? trigger = null)
     {
@@ -176,7 +179,7 @@ public partial class MainWindow : Window
             Page.Sites => T("Sites"), Page.Pools => T("Application Pools"), Page.Logs => T("Logs"), _ => T("Definições")
         };
         var settings = page == Page.Settings;
-        var setup = !settings && iisReadiness?.Ready == false;
+        var setup = !settings && iisReadiness?.Ready == false && (remoteProfile is null || page == Page.Logs);
         var logs = !setup && page == Page.Logs;
         SetupBrand.Visibility = IisSetup.Visibility = setup ? Visibility.Visible : Visibility.Collapsed;
         Sidebar.Visibility = PageContent.Visibility = setup ? Visibility.Collapsed : Visibility.Visible;
@@ -194,14 +197,14 @@ public partial class MainWindow : Window
         AutomationProperties.SetName(FilterText, FilterHint.Text);
         UpdateSearchIndicator();
         if (logs) { RenderLogsPage(); return; }
-        PageButtons.Children.Add(IconButton(T("Atualizar"), "arrow-path", async button => await Refresh(button)));
+        PageButtons.Children.Add(IconButton(T("Atualizar"), "arrow-path", async button => await RefreshDashboard(button)));
         var create = page == Page.Sites
             ? SiteActions()
             : ToolbarIcon(T("Novo pool"), "plus", async () =>
             {
                 if (Editors.Pool(this, iis, out _)) await Refresh();
             });
-        create.IsEnabled = page == Page.Sites || poolsError is null;
+        create.IsEnabled = page == Page.Sites || (iisReadiness?.Ready != false && poolsError is null);
         PageButtons.Children.Add(create);
         RenderRows();
     }
@@ -218,7 +221,7 @@ public partial class MainWindow : Window
         {
             if (Editors.Site(this, iis, null, pools, out _)) await Refresh();
         });
-        site.IsEnabled = sitesError is null && poolsError is null;
+        site.IsEnabled = iisReadiness?.Ready != false && sitesError is null && poolsError is null;
         Item("IIS remoto", "computer-desktop", ShowRemoteIis);
         return button;
 
@@ -281,6 +284,7 @@ public partial class MainWindow : Window
                     () => Ask(T("Parar pool"), Format("Parar «{0}»? As aplicações deste pool são afetadas.", pool.Name)));
             }
         }
+        AddRemoteRows(filter);
         if (TableRows.Children.Count == 0)
         {
             var text = (page == Page.Sites ? sitesError : poolsError)
@@ -292,7 +296,13 @@ public partial class MainWindow : Window
     }
 
     private void AddRow(string title, string? value, ServerState state, string icon, Action details, Action power,
-        Func<bool> confirmStop, Uri? url = null)
+        Func<bool> confirmStop, Uri? url = null) => AddResourceRow(title, value, state, icon, details, async button =>
+        {
+            if (!state.Running() || confirmStop()) await Change(power, button);
+        }, url);
+
+    private void AddResourceRow(string title, string? value, ServerState state, string icon, Action details,
+        Action<Button>? power, Uri? url = null, string? displayedState = null)
     {
         if (TableRows.Children.Count > 0)
         {
@@ -316,7 +326,7 @@ public partial class MainWindow : Window
         }
         var status = new StackPanel { Orientation = Orientation.Horizontal };
         status.Children.Add(StatusDot(state));
-        status.Children.Add(Txt(T(state.Label()), 11, "Muted", false, false));
+        status.Children.Add(Txt(displayedState ?? T(state.Label()), 11, "Muted", false, false));
         Put(grid, status, 2);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right };
         if (url is not null)
@@ -329,12 +339,12 @@ public partial class MainWindow : Window
             open.ToolTip = url.AbsoluteUri;
             actions.Children.Add(open);
         }
-        var toggle = PowerButton(state.Running() ? "Parar" : "Iniciar", async button =>
+        if (power is not null)
         {
-            if (!state.Running() || confirmStop()) await Change(power, button);
-        });
-        toggle.IsEnabled = state is ServerState.Running or ServerState.Stopped;
-        actions.Children.Add(toggle);
+            var toggle = PowerButton(state.Running() ? "Parar" : "Iniciar", power);
+            toggle.IsEnabled = state is ServerState.Running or ServerState.Stopped;
+            actions.Children.Add(toggle);
+        }
         actions.Children.Add(IconButton(T("Gerir"), "ellipsis-horizontal", details));
         Put(grid, actions, 3);
         TableRows.Children.Add(new Border { Style = StyleFor("RowSurface"), Child = grid });

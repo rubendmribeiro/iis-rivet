@@ -8,7 +8,7 @@
     Background="{DynamicResource Canvas}" FontFamily="Segoe UI" FontSize="13"
     TextOptions.TextFormattingMode="Display" UseLayoutRounding="True" SnapsToDevicePixels="True">
     <shell:WindowChrome.WindowChrome>
-        <shell:WindowChrome CaptionHeight="34" ResizeBorderThickness="7" GlassFrameThickness="0" CornerRadius="8"/>
+        <shell:WindowChrome CaptionHeight="34" ResizeBorderThickness="7" GlassFrameThickness="0"/>
     </shell:WindowChrome.WindowChrome>
     <Border x:Name="Frame" Background="{DynamicResource Canvas}" BorderThickness="1" BorderBrush="{DynamicResource Line}">
         <Grid x:Name="AppSurface">

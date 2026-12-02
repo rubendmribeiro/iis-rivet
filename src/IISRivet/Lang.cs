@@ -256,6 +256,17 @@ internal static class Lang
         Voltar|Volver|Retour|Zurück|Indietro
         Parar recurso remoto|Detener recurso remoto|Arrêter la ressource distante|Remoteressource stoppen|Ferma risorsa remota
         Aplicar a operação a «{0}» em {1}?|¿Aplicar la operación a «{0}» en {1}?|Appliquer l’opération à «{0}» sur {1} ?|Vorgang auf „{0}“ auf {1} anwenden?|Applicare l’operazione a «{0}» su {1}?
+        Guardar e ligar|Guardar y conectar|Enregistrer et connecter|Speichern und verbinden|Salva e connetti
+        Esquecer ligação|Olvidar conexión|Oublier la connexion|Verbindung vergessen|Dimentica connessione
+        Remover a ligação guardada a {0}?|¿Eliminar la conexión guardada a {0}?|Supprimer la connexion enregistrée à {0} ?|Gespeicherte Verbindung zu {0} entfernen?|Rimuovere la connessione salvata a {0}?
+        A ligação guardada foi alterada noutra instância.|La conexión guardada cambió en otra instancia.|La connexion enregistrée a changé dans une autre instance.|Die gespeicherte Verbindung wurde in einer anderen Instanz geändert.|La connessione salvata è cambiata in un’altra istanza.
+        A ligação guardada do IIS remoto é inválida.|La conexión guardada de IIS remoto no es válida.|La connexion IIS distante enregistrée est invalide.|Die gespeicherte Remote-IIS-Verbindung ist ungültig.|La connessione IIS remota salvata non è valida.
+        A ligação do IIS remoto está a ser atualizada por outra instância.|Otra instancia está actualizando la conexión de IIS remoto.|Une autre instance met à jour la connexion IIS distante.|Eine andere Instanz aktualisiert die Remote-IIS-Verbindung.|Un’altra istanza sta aggiornando la connessione IIS remota.
+        O Windows protege a palavra-passe guardada. A ligação é retomada ao abrir a app.|Windows protege la contraseña guardada. La conexión se reanuda al abrir la app.|Windows protège le mot de passe enregistré. La connexion reprend à l’ouverture de l’app.|Windows schützt das gespeicherte Kennwort. Beim Öffnen der App wird die Verbindung wiederhergestellt.|Windows protegge la password salvata. La connessione riprende all’apertura dell’app.
+        Volte a guardar as credenciais do IIS remoto.|Vuelva a guardar las credenciales de IIS remoto.|Enregistrez à nouveau les identifiants IIS distants.|Speichern Sie die Remote-IIS-Anmeldedaten erneut.|Salva di nuovo le credenziali IIS remote.
+        IIS remoto indisponível|IIS remoto no disponible|IIS distant indisponible|Remote-IIS nicht verfügbar|IIS remoto non disponibile
+        Por confirmar|Por confirmar|À confirmer|Unbestätigt|Da confermare
+        Este recurso já não existe no servidor.|Este recurso ya no existe en el servidor.|Cette ressource n’existe plus sur le serveur.|Diese Ressource ist auf dem Server nicht mehr vorhanden.|Questa risorsa non esiste più sul server.
         """.Split('\n').Select(line => line.Trim().Split('|'))
         .ToDictionary(parts => parts[0], parts => parts[1..], StringComparer.Ordinal);
 
@@ -531,6 +542,17 @@ internal static class Lang
         Voltar|Back
         Parar recurso remoto|Stop remote resource
         Aplicar a operação a «{0}» em {1}?|Apply this action to “{0}” on {1}?
+        Guardar e ligar|Save and connect
+        Esquecer ligação|Forget connection
+        Remover a ligação guardada a {0}?|Remove the saved connection to {0}?
+        A ligação guardada foi alterada noutra instância.|The saved connection changed in another instance.
+        A ligação guardada do IIS remoto é inválida.|The saved Remote IIS connection is invalid.
+        A ligação do IIS remoto está a ser atualizada por outra instância.|Another instance is updating the Remote IIS connection.
+        O Windows protege a palavra-passe guardada. A ligação é retomada ao abrir a app.|Windows protects the saved password. The app reconnects on startup.
+        Volte a guardar as credenciais do IIS remoto.|Save the Remote IIS credentials again.
+        IIS remoto indisponível|Remote IIS unavailable
+        Por confirmar|Unverified
+        Este recurso já não existe no servidor.|This resource no longer exists on the server.
         """.Split('\n').Select(line => line.Trim().Split('|', 2))
         .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
 }

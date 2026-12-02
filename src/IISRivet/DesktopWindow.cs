@@ -9,6 +9,7 @@ namespace IISRivet;
 
 internal static class DesktopWindow
 {
+    private const int CornerRadiusDip = 10;
     [StructLayout(LayoutKind.Sequential)]
     private struct WindowRect
     {
@@ -27,6 +28,23 @@ internal static class DesktopWindow
     private static extern nint CreateRectRgn(int left, int top, int right, int bottom);
 
     [DllImport("gdi32.dll", ExactSpelling = true)]
+    private static extern nint CreateRoundRectRgn(int left, int top, int right, int bottom, int ellipseWidth, int ellipseHeight);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool EqualRgn(nint left, nint right);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    private static extern uint GetDpiForWindow(nint window);
+
+    [DllImport("user32.dll", ExactSpelling = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool IsZoomed(nint window);
+
+    [DllImport("dwmapi.dll", ExactSpelling = true)]
+    private static extern int DwmSetWindowAttribute(nint window, uint attribute, ref uint value, uint size);
+
+    [DllImport("gdi32.dll", ExactSpelling = true)]
     private static extern int DeleteObject(nint handle);
 
     [DllImport("user32.dll", ExactSpelling = true)]
@@ -34,6 +52,56 @@ internal static class DesktopWindow
 
     [DllImport("user32.dll", ExactSpelling = true)]
     private static extern int SetWindowRgn(nint window, nint region, [MarshalAs(UnmanagedType.Bool)] bool redraw);
+
+    internal static void RoundMainWindow(Window window, Border frame)
+    {
+        if (HwndSource.FromHwnd(new WindowInteropHelper(window).Handle) is not { } source) return;
+        const int windowPositionChanged = 0x0047, dpiChanged = 0x02E0;
+        var applying = false;
+        if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000))
+        {
+            const uint borderColor = 34;
+            uint noBorder = 0xFFFFFFFE;
+            DwmSetWindowAttribute(source.Handle, borderColor, ref noBorder, sizeof(uint));
+        }
+        source.AddHook((nint handle, int message, nint wParam, nint lParam, ref bool handled) =>
+        {
+            if (message == windowPositionChanged) Apply();
+            if (message == dpiChanged) window.Dispatcher.InvokeAsync(Apply);
+            return 0;
+        });
+        Apply();
+
+        void Apply()
+        {
+            if (source.IsDisposed) return;
+            var handle = source.Handle;
+            if (applying || handle == 0) return;
+            var maximized = IsZoomed(handle);
+            frame.CornerRadius = new CornerRadius(maximized ? 0 : CornerRadiusDip);
+            // WindowChrome keeps the maximized region aligned with the monitor work area.
+            if (maximized || !GetWindowRect(handle, out var area)) return;
+            var width = area.Right - area.Left;
+            var height = area.Bottom - area.Top;
+            if (width <= 0 || height <= 0) return;
+            var diameter = Math.Max(1, (int)Math.Round(2 * CornerRadiusDip * (GetDpiForWindow(handle) / 96d)));
+            var rounded = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
+            var current = CreateRectRgn(0, 0, 0, 0);
+            if (rounded == 0) { if (current != 0) DeleteObject(current); return; }
+            applying = true;
+            try
+            {
+                if (current != 0 && GetWindowRgn(handle, current) != 0 && EqualRgn(current, rounded)) return;
+                if (SetWindowRgn(handle, rounded, true) != 0) rounded = 0;
+            }
+            finally
+            {
+                applying = false;
+                if (rounded != 0) DeleteObject(rounded);
+                if (current != 0) DeleteObject(current);
+            }
+        }
+    }
 
     internal static bool AlignWithOwner(Window window, Window owner)
     {
@@ -56,7 +124,7 @@ internal static class DesktopWindow
     {
         while (window is FormWindow overlay && overlay.Owner is { } owner)
             window = owner;
-        var radius = window.WindowState == WindowState.Maximized ? 0 : 8;
+        var radius = window.WindowState == WindowState.Maximized ? 0 : CornerRadiusDip;
         if (surface is Border border) border.CornerRadius = new CornerRadius(radius);
         if (radius == 0 || surface.ActualWidth <= 0 || surface.ActualHeight <= 0)
         {

@@ -189,6 +189,8 @@ internal sealed class FormWindow : Window
         chrome.MaxHeight = Math.Max(245, Owner.ActualHeight - (drawer ? 18 : 32));
     }
 
+    internal void Complete() => Dismiss(true);
+
     private void Dismiss(bool result)
     {
         if (saving || dismissing) return;
