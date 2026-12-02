@@ -8,7 +8,6 @@
   <title>IIS Rivet | Manage IIS on Windows</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="site.css">
-  <script src="preview.js" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -42,16 +41,9 @@
           <p class="requirements">Windows x64 · <a href="https://dotnet.microsoft.com/en-us/download/dotnet/10.0">.NET 10 Desktop Runtime</a></p>
         </div>
       </div>
-      <div class="showcase">
-        <div class="preview-controls" role="group" aria-label="Application previews" hidden>
-          <button type="button" data-view="sites" aria-pressed="true">Sites</button>
-          <button type="button" data-view="variables" aria-pressed="false">Variables</button>
-          <button type="button" data-view="logs" aria-pressed="false">Logs</button>
-        </div>
+      <div class="hero-art">
         <figure class="app-preview">
-          <img data-preview="sites" src="sites.png" alt="IIS Rivet with Internal Portal, Catalog API, Staging, and Documentation sites" width="1060" height="672" fetchpriority="high">
-          <img data-preview="variables" src="variables.png" alt="The Internal Portal variables drawer with masked values and search" width="1060" height="672" hidden>
-          <img data-preview="logs" src="logs.png" alt="The IIS log console with HTTP errors and Windows events" width="1060" height="672" hidden>
+          <img src="sites.png" alt="IIS Rivet with Internal Portal, Catalog API, Staging, and Documentation sites" width="1060" height="672" fetchpriority="high">
         </figure>
       </div>
     </section>
@@ -74,6 +66,20 @@
       </div>
     </section>
 
+    <div class="detail-gallery">
+      <figure>
+        <div class="detail-preview variable-preview">
+          <img src="variables.png" alt="The Internal Portal variables drawer with masked values and search" width="1060" height="672" loading="lazy">
+        </div>
+        <figcaption>Search and edit pool variables</figcaption>
+      </figure>
+      <figure>
+        <div class="detail-preview log-preview">
+          <img src="logs.png" alt="The IIS log console with HTTP errors and Windows events" width="1060" height="672" loading="lazy">
+        </div>
+        <figcaption>Trace failed requests and IIS events</figcaption>
+      </figure>
+    </div>
   </main>
 
   <footer class="site-footer">

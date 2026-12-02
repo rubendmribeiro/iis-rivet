@@ -43,30 +43,18 @@ h1 { font-size: clamp(3rem, 7.3vw, 6rem); font-weight: 650; letter-spacing: -.07
 .requirements { margin-top: 10px; font-size: .8125rem; color: var(--muted); }
 .requirements a { text-decoration: underline; text-underline-offset: 3px; }
 
-.showcase {
-  margin-top: clamp(30px, 5vw, 58px);
-  padding: clamp(8px, 2vw, 22px);
-  border: 1px solid #353842;
-  border-radius: 17px;
-  background: linear-gradient(147deg, #222630, #17181d 56%, #141518);
-  box-shadow: 0 34px 82px #0006;
+.hero-art { position: relative; isolation: isolate; margin-top: clamp(32px, 4vw, 52px); }
+.hero-art::before {
+  position: absolute;
+  z-index: -1;
+  inset: -18px -18px 22%;
+  border-radius: 28px;
+  background: radial-gradient(ellipse at 42% 0, #26303e 0%, transparent 76%);
+  opacity: .43;
+  filter: blur(18px);
+  content: "";
 }
-.preview-controls { display: flex; gap: 5px; margin: 0 0 13px; }
-.preview-controls[hidden], .app-preview img[hidden] { display: none; }
-.preview-controls button {
-  color: #b6b9c3;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  padding: 6px 12px;
-  font: inherit;
-  font-size: .875rem;
-  cursor: pointer;
-}
-.preview-controls button:hover { color: var(--text); background: #ffffff10; }
-.preview-controls button[aria-pressed="true"] { color: var(--text); background: #17191f; border-color: #3a404d; }
-.preview-controls button:focus-visible { outline: 2px solid #b5c5ee; outline-offset: 2px; }
-.app-preview {
+.app-preview, .detail-preview {
   position: relative;
   overflow: hidden;
   isolation: isolate;
@@ -74,10 +62,9 @@ h1 { font-size: clamp(3rem, 7.3vw, 6rem); font-weight: 650; letter-spacing: -.07
   border: 1px solid #343438;
   border-radius: 11px;
 }
-.app-preview { aspect-ratio: 2.25; }
-.app-preview img { display: block; width: 100%; height: auto; }
-.app-preview img.is-current { animation: reveal-preview .22s ease-out both; }
-@keyframes reveal-preview { from { opacity: .48; transform: translateY(3px); } to { opacity: 1; transform: none; } }
+.app-preview { aspect-ratio: 2.75; box-shadow: 0 26px 65px #0006; animation: reveal-preview .42s ease-out both; }
+.app-preview img, .detail-preview img { display: block; width: 100%; height: auto; }
+@keyframes reveal-preview { from { opacity: .78; transform: translateY(7px); } to { opacity: 1; transform: none; } }
 
 .features { margin-top: clamp(55px, 8vw, 100px); scroll-margin-top: 20px; }
 h2 { font-size: clamp(1.7rem, 3.1vw, 2.5rem); letter-spacing: -.045em; font-weight: 640; line-height: 1.12; }
@@ -87,6 +74,11 @@ h2 { font-size: clamp(1.7rem, 3.1vw, 2.5rem); letter-spacing: -.045em; font-weig
 .feature-list article:last-child { padding-right: 0; }
 h3 { font-weight: 650; font-size: 1rem; }
 .feature-list p { margin-top: 7px; color: var(--muted); font-size: 1rem; }
+.detail-gallery { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(14px, 3vw, 27px); margin-top: clamp(30px, 5vw, 54px); }
+.detail-preview { aspect-ratio: 1.9; }
+.variable-preview img { width: 164%; margin-left: -64%; }
+.log-preview img { width: 123%; margin-left: -23%; }
+.detail-gallery figcaption { margin-top: 9px; color: var(--muted); font-size: .875rem; }
 .site-footer { border-top: 1px solid var(--border); margin-top: clamp(48px, 8vw, 98px); }
 .footer-inner { font-size: .875rem; color: var(--muted); }
 
@@ -97,15 +89,14 @@ h3 { font-weight: 650; font-size: 1rem; }
 
 @media (max-width: 600px) {
   .masthead-inner, .footer-inner { min-height: 60px; }
-  .showcase { border-radius: 12px; }
-  .app-preview { aspect-ratio: 1.8; }
+  .app-preview { aspect-ratio: 2.25; }
   .download-actions .button { padding-inline: 11px; font-size: .8125rem; }
-  .feature-list { grid-template-columns: 1fr; }
+  .feature-list, .detail-gallery { grid-template-columns: 1fr; }
   .feature-list article, .feature-list article:first-child { padding: 16px 0; border-left: 0; }
   .feature-list article + article { border-top: 1px solid var(--border); }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .button { transition: none; }
-  .app-preview img.is-current { animation: none; }
+  .app-preview { animation: none; }
 }
