@@ -5,15 +5,15 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
     private bool iisInstalled = !noIis;
     private readonly List<SiteInfo> sites =
     [
-        new(1, "Portal interno", "PortalPool", @"C:\sites\portal", true, ServerState.Running,
-            [new("https", "*", 443, "portal.exemplo.test", 1, new("My", [21, 33, 54], "Certificado de demonstração")),
-             new("https", "*", 444, "portal-antigo.exemplo.test", 1), new("http", "*", 80, "portal.exemplo.test")]),
-        new(2, "API de produção", "ApiPool", @"C:\sites\api", true, ServerState.Running,
-            [new("http", "*", 8080, "api.exemplo.test")]),
-        new(3, "Pré-produção", "StagingPool", @"C:\sites\staging", false, ServerState.Stopped,
-            [new("http", "*", 8081, "staging.exemplo.test")]),
-        new(4, "Documentação", "DocsPool", @"C:\sites\docs", true, ServerState.Running,
-            [new("http", "*", 80, "docs.exemplo.test")])
+        new(1, "Internal Portal", "PortalPool", @"C:\sites\portal", true, ServerState.Running,
+            [new("https", "*", 443, "portal.example.test", 1, new("My", [21, 33, 54], "Demo certificate")),
+             new("https", "*", 444, "legacy-portal.example.test", 1), new("http", "*", 80, "portal.example.test")]),
+        new(2, "Catalog API", "ApiPool", @"C:\sites\api", true, ServerState.Running,
+            [new("http", "*", 8080, "api.example.test")]),
+        new(3, "Staging", "StagingPool", @"C:\sites\staging", false, ServerState.Stopped,
+            [new("http", "*", 8081, "staging.example.test")]),
+        new(4, "Documentation", "DocsPool", @"C:\sites\docs", true, ServerState.Running,
+            [new("http", "*", 80, "docs.example.test")])
     ];
     private readonly List<PoolInfo> pools =
     [
@@ -24,8 +24,8 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
     ];
     private readonly List<JobInfo> jobs =
     [
-        NewJob(new("Sincronizar alertas",
-            new HttpJob(1, "https://portal.exemplo.test/jobs/alerts/run", "POST", "X-Job-Token", "PORTAL_JOBS_TOKEN"),
+        NewJob(new("Sync alerts",
+            new HttpJob(1, "https://portal.example.test/jobs/alerts/run", "POST", "X-Job-Token", "PORTAL_JOBS_TOKEN"),
             JobFrequency.Interval, default, DayOfWeek.Monday, 5, JobAccount.LocalService, "HTTP-1-demo"), true)
     ];
     private readonly Dictionary<string, List<VariableInfo>> variables = new()
@@ -58,17 +58,17 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
         IisLogEntry[] entries =
         [
             new(now, LogSource.Http, LogLevel.Error, "500.30", @"C:\inetpub\logs\LogFiles\W3SVC2\u_ex.log",
-                "GET /api/health", "cs-method: GET\ncs-uri-stem: /api/health\nsc-status: 500\nsc-substatus: 30", 2, "API de produção", "ApiPool"),
+                "GET /api/health", "cs-method: GET\ncs-uri-stem: /api/health\nsc-status: 500\nsc-substatus: 30", 2, "Catalog API", "ApiPool"),
             new(now.AddSeconds(-4), LogSource.Events, LogLevel.Error, "1018", "IIS AspNetCore Module V2",
-                "The application failed to start.", "The application failed to start.\nApplication: /LM/W3SVC/2/ROOT", 2, "API de produção", "ApiPool"),
+                "The application failed to start.", "The application failed to start.\nApplication: /LM/W3SVC/2/ROOT", 2, "Catalog API", "ApiPool"),
             new(now.AddMinutes(-1), LogSource.Events, LogLevel.Warning, "5011", "Microsoft-Windows-WAS",
                 "The worker process reported a communication error.", "AppPoolID: PortalPool\nProcessID: 4892", null, null, "PortalPool"),
             new(now.AddMinutes(-2), LogSource.Http, LogLevel.Warning, "404", @"C:\inetpub\logs\LogFiles\W3SVC1\u_ex.log",
-                "GET /assets/logo.svg", "cs-method: GET\ncs-uri-stem: /assets/logo.svg\nsc-status: 404", 1, "Portal interno", "PortalPool"),
+                "GET /assets/logo.svg", "cs-method: GET\ncs-uri-stem: /assets/logo.svg\nsc-status: 404", 1, "Internal Portal", "PortalPool"),
             new(now.AddMinutes(-3), LogSource.Http, LogLevel.Success, "200", @"C:\inetpub\logs\LogFiles\W3SVC1\u_ex.log",
-                "GET /", "cs-method: GET\ncs-uri-stem: /\nsc-status: 200", 1, "Portal interno", "PortalPool"),
+                "GET /", "cs-method: GET\ncs-uri-stem: /\nsc-status: 200", 1, "Internal Portal", "PortalPool"),
             new(now.AddMinutes(-4), LogSource.Http, LogLevel.Success, "204", @"C:\inetpub\logs\LogFiles\W3SVC4\u_ex.log",
-                "GET /status", "cs-method: GET\ncs-uri-stem: /status\nsc-status: 204", 4, "Documentação", "DocsPool"),
+                "GET /status", "cs-method: GET\ncs-uri-stem: /status\nsc-status: 204", 4, "Documentation", "DocsPool"),
             new(now.AddMinutes(-5), LogSource.Events, LogLevel.Info, "5186", "Microsoft-Windows-WAS",
                 "The worker process stopped after reaching its idle timeout.", "AppPoolID: StagingPool", null, null, "StagingPool")
         ];
@@ -78,7 +78,7 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
             (scope.Pool is null || entry.Pool == scope.Pool) &&
             (!scope.ProblemsOnly || entry.Level is LogLevel.Warning or LogLevel.Error)).ToArray(), []);
     }
-    public IReadOnlyList<CertificateInfo> Certificates() => [new("My", [21, 33, 54], "Certificado de demonstração")];
+    public IReadOnlyList<CertificateInfo> Certificates() => [new("My", [21, 33, 54], "Demo certificate")];
     public TlsState CheckTls(BindingInfo binding) => (binding.SslFlags & 2) != 0 ? TlsState.Unknown
         : binding.Certificate is null ? TlsState.Invalid : TlsState.Valid;
 

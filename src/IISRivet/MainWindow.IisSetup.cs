@@ -21,7 +21,7 @@ public partial class MainWindow
         card.Child = rows;
 
         var top = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
-        var settings = IconButton(T("Definições"), "cog-6-tooth", () => Navigate(Page.Settings));
+        var settings = IconButton(T("Definições"), "settings-gear", () => Navigate(Page.Settings));
         DockPanel.SetDock(settings, Dock.Right);
         top.Children.Add(settings);
         top.Children.Add(new Border

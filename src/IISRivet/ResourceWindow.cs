@@ -19,6 +19,8 @@ internal sealed class ResourceWindow
     private readonly HashSet<string> changedPools = new(StringComparer.OrdinalIgnoreCase);
     private Section active;
     private bool closed;
+    private bool variableSearchOpen;
+    private string variableQuery = "";
     private int renderVersion;
 
     private ResourceWindow(MainWindow main, IIisService iis, IJobService? scheduler, SiteInfo? site, PoolInfo? pool)
@@ -82,12 +84,38 @@ internal sealed class ResourceWindow
         {
             var count = main.Pool(name)?.Sites;
             var title = siteName is null ? T("Variáveis") : name;
-            AddSection(title, Icon("Nova variável", "plus", async () => await Edit(null)));
+            var search = new TextBox { Style = StyleFor("SearchField"), Width = 165, Height = 30,
+                Padding = new Thickness(10, 2, 8, 2), VerticalAlignment = VerticalAlignment.Center, Text = variableQuery,
+                Visibility = variableSearchOpen ? Visibility.Visible : Visibility.Collapsed };
+            AutomationProperties.SetName(search, T("Pesquisar variáveis"));
+            var clear = Icon("Pesquisar variáveis", "magnifying-glass", () =>
+            {
+                variableSearchOpen = !variableSearchOpen;
+                search.Visibility = variableSearchOpen ? Visibility.Visible : Visibility.Collapsed;
+                if (variableSearchOpen) search.Focus();
+                else search.Clear();
+            });
+            var tools = new StackPanel { Orientation = Orientation.Horizontal };
+            tools.Children.Add(search);
+            tools.Children.Add(clear);
+            tools.Children.Add(Icon("Nova variável", "plus", async () => await Edit(null)));
+            AddSection(title, tools);
             if (siteName is not null && count > 1)
                 Notice(Format("Pool partilhado por {0} sites.", count.Value));
-            if (entries.Count == 0) Notice(T("Sem variáveis."));
-            foreach (var variable in entries)
-                AddRow(variable.Name, "••••••••", Icon("Editar variável", "pencil", async () => await Edit(variable)));
+            var list = new StackPanel();
+            form.Body.Children.Add(list);
+            search.TextChanged += (_, _) => { variableQuery = search.Text; Filter(); };
+            Filter();
+
+            void Filter()
+            {
+                list.Children.Clear();
+                var query = variableQuery.Trim();
+                foreach (var variable in entries.Where(item => Matches(query, item.Name)))
+                    AddRow(variable.Name, "••••••••", Icon("Editar variável", "pencil", async () => await Edit(variable)), list);
+                if (list.Children.Count == 0)
+                    list.Children.Add(Txt(T(query.Length == 0 ? "Sem variáveis." : "Sem resultados."), 12, "Muted"));
+            }
 
             async Task Edit(VariableInfo? variable)
             {
@@ -378,7 +406,7 @@ internal sealed class ResourceWindow
         form.Body.Children.Add(grid);
     }
 
-    private void AddRow(string title, string detail, FrameworkElement action)
+    private void AddRow(string title, string detail, FrameworkElement action, Panel? target = null)
     {
         var border = new Border { Background = Brush("Inset"), CornerRadius = new CornerRadius(6),
             Padding = new Thickness(10, 8, 7, 8), Margin = new Thickness(0, 0, 0, 5) };
@@ -391,7 +419,7 @@ internal sealed class ResourceWindow
         text.Children.Add(Txt(detail, 11, "Muted"));
         row.Children.Add(text);
         border.Child = row;
-        form.Body.Children.Add(border);
+        (target ?? form.Body).Children.Add(border);
     }
 
     private void Notice(string text, bool error = false)

@@ -8,6 +8,7 @@
   <title>IIS Rivet | Manage IIS on Windows</title>
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="site.css">
+  <script src="preview.js" defer></script>
 </head>
 <body>
   <header class="masthead">
@@ -41,9 +42,18 @@
           <p class="requirements">Windows x64 · <a href="https://dotnet.microsoft.com/en-us/download/dotnet/10.0">.NET 10 Desktop Runtime</a></p>
         </div>
       </div>
-      <figure class="app-preview">
-        <img src="sites.png" alt="IIS Rivet showing four sample sites, their bindings and running status" width="1060" height="672" fetchpriority="high">
-      </figure>
+      <div class="showcase">
+        <div class="preview-controls" role="group" aria-label="Application previews" hidden>
+          <button type="button" data-view="sites" aria-pressed="true">Sites</button>
+          <button type="button" data-view="variables" aria-pressed="false">Variables</button>
+          <button type="button" data-view="logs" aria-pressed="false">Logs</button>
+        </div>
+        <figure class="app-preview">
+          <img data-preview="sites" src="sites.png" alt="IIS Rivet with Internal Portal, Catalog API, Staging, and Documentation sites" width="1060" height="672" fetchpriority="high">
+          <img data-preview="variables" src="variables.png" alt="The Internal Portal variables drawer with masked values and search" width="1060" height="672" hidden>
+          <img data-preview="logs" src="logs.png" alt="The IIS log console with HTTP errors and Windows events" width="1060" height="672" hidden>
+        </figure>
+      </div>
     </section>
 
     <section class="features" id="features" aria-labelledby="features-title">
@@ -64,15 +74,6 @@
       </div>
     </section>
 
-    <section class="log-feature" aria-labelledby="logs-title">
-      <div class="log-copy">
-        <h2 id="logs-title">Find out what failed.</h2>
-        <p>Read HTTP request logs and Windows IIS events. Narrow the view to a site or pool and open any entry for the full details.</p>
-      </div>
-      <figure class="log-preview">
-        <img src="logs.png" alt="The console filtered by site and application pool, with distinct colors for HTTP status codes" width="1060" height="672" loading="lazy">
-      </figure>
-    </section>
   </main>
 
   <footer class="site-footer">

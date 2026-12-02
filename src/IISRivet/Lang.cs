@@ -248,6 +248,14 @@ internal static class Lang
         A pasta física não está disponível.|La carpeta física no está disponible.|Le dossier physique est indisponible.|Der physische Ordner ist nicht verfügbar.|La cartella fisica non è disponibile.
         Abrir pasta física: {0}|Abrir carpeta física: {0}|Ouvrir le dossier physique : {0}|Physischen Ordner öffnen: {0}|Apri cartella fisica: {0}
         É obrigatório preencher o valor da variável.|El valor de la variable es obligatorio.|La valeur de la variable est obligatoire.|Der Wert der Variablen ist erforderlich.|Il valore della variabile è obbligatorio.
+        Adicionar|Añadir|Ajouter|Hinzufügen|Aggiungi
+        Pesquisar variáveis|Buscar variables|Rechercher des variables|Variablen suchen|Cerca variabili
+        Gestão de sites e pools existentes|Gestión de sitios y grupos existentes|Gestion des sites et pools existants|Vorhandene Websites und Pools verwalten|Gestione di siti e pool esistenti
+        Ligar ao servidor|Conectar al servidor|Se connecter au serveur|Mit Server verbinden|Connetti al server
+        Terminar ligação|Desconectar|Se déconnecter|Verbindung trennen|Disconnetti
+        Voltar|Volver|Retour|Zurück|Indietro
+        Parar recurso remoto|Detener recurso remoto|Arrêter la ressource distante|Remoteressource stoppen|Ferma risorsa remota
+        Aplicar a operação a «{0}» em {1}?|¿Aplicar la operación a «{0}» en {1}?|Appliquer l’opération à «{0}» sur {1} ?|Vorgang auf „{0}“ auf {1} anwenden?|Applicare l’operazione a «{0}» su {1}?
         """.Split('\n').Select(line => line.Trim().Split('|'))
         .ToDictionary(parts => parts[0], parts => parts[1..], StringComparer.Ordinal);
 
@@ -515,6 +523,14 @@ internal static class Lang
         Repositório no GitHub|GitHub repository
         A pasta física não está disponível.|The physical folder is unavailable.
         Abrir pasta física: {0}|Open physical folder: {0}
+        Adicionar|Add
+        Pesquisar variáveis|Find variables
+        Gestão de sites e pools existentes|Manage existing sites and pools
+        Ligar ao servidor|Connect to server
+        Terminar ligação|Disconnect
+        Voltar|Back
+        Parar recurso remoto|Stop remote resource
+        Aplicar a operação a «{0}» em {1}?|Apply this action to “{0}” on {1}?
         """.Split('\n').Select(line => line.Trim().Split('|', 2))
         .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
 }

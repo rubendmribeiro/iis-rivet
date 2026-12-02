@@ -170,7 +170,7 @@ public partial class MainWindow : Window
         AddNavigation(Navigation, Page.Sites, "Sites", "globe-alt");
         AddNavigation(Navigation, Page.Pools, "Application Pools", "server-stack");
         AddNavigation(Navigation, Page.Logs, "Logs", "command-line");
-        AddNavigation(NavigationBottom, Page.Settings, "Definições", "cog-6-tooth");
+        AddNavigation(NavigationBottom, Page.Settings, "Definições", "settings-gear");
         PageTitle.Text = page switch
         {
             Page.Sites => T("Sites"), Page.Pools => T("Application Pools"), Page.Logs => T("Logs"), _ => T("Definições")
@@ -195,20 +195,42 @@ public partial class MainWindow : Window
         UpdateSearchIndicator();
         if (logs) { RenderLogsPage(); return; }
         PageButtons.Children.Add(IconButton(T("Atualizar"), "arrow-path", async button => await Refresh(button)));
-        if (page == Page.Sites)
-            PageButtons.Children.Add(ToolbarIcon(T("IIS remoto"), "computer-desktop", ShowRemoteIis));
         var create = page == Page.Sites
-            ? ToolbarIcon(T("Novo site"), "plus", async () =>
-            {
-                if (Editors.Site(this, iis, null, pools, out _)) await Refresh();
-            })
+            ? SiteActions()
             : ToolbarIcon(T("Novo pool"), "plus", async () =>
             {
                 if (Editors.Pool(this, iis, out _)) await Refresh();
             });
-        create.IsEnabled = page == Page.Sites ? sitesError is null && poolsError is null : poolsError is null;
+        create.IsEnabled = page == Page.Sites || poolsError is null;
         PageButtons.Children.Add(create);
         RenderRows();
+    }
+
+    private Button SiteActions()
+    {
+        var menu = new ContextMenu { Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom,
+            Style = StyleFor("SiteActionMenu"), Foreground = Brush("Text") };
+        var button = IconButton(T("Adicionar"), "plus", _ => menu.IsOpen = true);
+        button.Margin = new Thickness(0, 0, 2, 0);
+        menu.PlacementTarget = button;
+        button.ContextMenu = menu;
+        var site = Item("Novo site", "plus", async () =>
+        {
+            if (Editors.Site(this, iis, null, pools, out _)) await Refresh();
+        });
+        site.IsEnabled = sitesError is null && poolsError is null;
+        Item("IIS remoto", "computer-desktop", ShowRemoteIis);
+        return button;
+
+        MenuItem Item(string title, string icon, Action action)
+        {
+            var item = new MenuItem { Header = T(title), Foreground = Brush("Text"),
+                Icon = new Hero { NameOfIcon = icon, Ink = Brush("Muted") } };
+            AutomationProperties.SetName(item, T(title));
+            item.Click += (_, _) => { menu.IsOpen = false; action(); };
+            menu.Items.Add(item);
+            return item;
+        }
     }
 
     private void AddNavigation(Panel panel, Page destination, string title, string icon)
