@@ -26,6 +26,8 @@ internal sealed class ResourceWindow
     private readonly long? siteId;
     private readonly string? poolKey;
     private readonly Button? removeSiteButton;
+    private readonly Button? refreshButton;
+    private readonly TabControl tabs = new();
     private readonly HashSet<string> changedPools = new(StringComparer.OrdinalIgnoreCase);
     private Section active;
     private bool closed;
@@ -53,7 +55,7 @@ internal sealed class ResourceWindow
         if (site is not null)
             removeSiteButton = form.FooterButton("Remover site", "DangerButton", async () => await RemoveSite(site.Id), "trash", leading: true);
         if (describe is not null)
-            form.FooterButton("Atualizar", null, async button =>
+            refreshButton = form.FooterButton("Atualizar", null, async button =>
             {
                 await RefreshFromButton(button);
             }, "arrow-path", leading: true);
@@ -280,7 +282,8 @@ internal sealed class ResourceWindow
 
     private void BuildTabs(bool hasSite)
     {
-        var tabs = new TabControl { Style = StyleFor("DetailTabs"), Margin = new Thickness(9, 3, 12, 0) };
+        tabs.Style = StyleFor("DetailTabs");
+        tabs.Margin = new Thickness(9, 3, 12, 0);
         AddTab(Section.General, "Geral", "adjustments-horizontal");
         AddTab(Section.Variables, "Variáveis", "variable");
         if (hasSite) AddTab(Section.Cron, "Cron", "clock");
@@ -360,7 +363,7 @@ internal sealed class ResourceWindow
             operations.Children.Add(RecycleButton(associatedPool));
         form.Body.Children.Add(operations);
         if (certificates.Count == 0) return;
-        var checkedTls = await main.LoadData(() => certificates.Select(item => iis.CheckTls(item.Binding)).ToArray());
+        var checkedTls = await main.LoadData(() => iis.CheckTls(certificates.Select(item => item.Binding).ToArray()));
         if (closed || render != renderVersion || checkedTls.Value is null) return;
         for (var index = 0; index < certificates.Count; index++)
         {
@@ -523,6 +526,7 @@ internal sealed class ResourceWindow
     {
         SetActionsEnabled(false);
         if (progress is not null) StartProgress(progress);
+        else SetLoading(true);
         var operation = main.LoadData(action);
         if (progress is not null) await Task.WhenAll(operation, Task.Delay(320));
         var result = await operation;
@@ -530,6 +534,7 @@ internal sealed class ResourceWindow
         {
             if (describe is null) await main.Reload();
             else await refreshInventory!();
+            if (result.Error is not null && main.IsLoaded) main.Toast(result.Error, true);
             return;
         }
         SetActionsEnabled(true);
@@ -538,8 +543,9 @@ internal sealed class ResourceWindow
 
     private void SetActionsEnabled(bool enabled)
     {
-        form.Body.IsEnabled = enabled;
+        form.Body.IsEnabled = tabs.IsEnabled = enabled;
         if (removeSiteButton is not null) removeSiteButton.IsEnabled = enabled;
+        if (refreshButton is not null) refreshButton.IsEnabled = enabled;
     }
 
     private void AddSection(string title, FrameworkElement? action, bool divider = false)

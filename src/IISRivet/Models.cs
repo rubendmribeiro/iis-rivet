@@ -68,6 +68,7 @@ internal interface IIisConfiguration
     void SaveBinding(long id, BindingInfo? previous, BindingInfo? input);
     IReadOnlyList<CertificateInfo> Certificates();
     TlsState CheckTls(BindingInfo binding);
+    IReadOnlyList<TlsState> CheckTls(IReadOnlyList<BindingInfo> bindings) => bindings.Select(CheckTls).ToArray();
     void SetPoolRunning(string name, bool running);
     RecycleOutcome RecyclePool(string name, bool skipInactive = false);
     IReadOnlyList<VariableInfo> Variables(string name);

@@ -46,7 +46,14 @@ public partial class MainWindow : Window
                 (source != SearchBox && !SearchBox.IsAncestorOf(source)))) SetSearch(false);
         };
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); Feedback.Visibility = Visibility.Collapsed; };
-        Closed += (_, _) => { toastTimer.Stop(); logRead?.Cancel(); remoteLifetime.Cancel(); remoteLifetime.Dispose(); };
+        Closed += (_, _) =>
+        {
+            ready = false;
+            toastTimer.Stop();
+            logRead?.Cancel();
+            remoteLifetime.Cancel();
+            remoteLifetime.Dispose();
+        };
         DemoBadge.Visibility = demo ? Visibility.Visible : Visibility.Collapsed;
         StateChanged += (_, _) =>
         {
@@ -58,7 +65,7 @@ public partial class MainWindow : Window
             {
                 key.Handled = true;
                 var button = PageButtons.Children.OfType<Button>().FirstOrDefault();
-                if (page == Page.Logs && iisReadiness?.Ready != false) _ = RefreshLogs(button);
+                if (page == Page.Logs && !IisSetup.IsVisible) _ = RefreshLogs(button);
                 else _ = RefreshDashboard(button);
             }
             if (key.Key == Key.F && Keyboard.Modifiers == ModifierKeys.Control && page != Page.Settings
@@ -84,7 +91,7 @@ public partial class MainWindow : Window
 
     private async Task Refresh(Button? trigger = null, bool refreshRemote = false)
     {
-        if (loading || installingIis) return;
+        if (!ready || loading || installingIis) return;
         loading = true;
         var spin = RefreshSpin.Start(trigger);
         if (trigger is not null) trigger.IsEnabled = false;

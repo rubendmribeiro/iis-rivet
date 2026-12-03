@@ -13,7 +13,7 @@ internal enum RemoteResource { Site, Pool }
 internal enum RemoteAction { Start, Stop, Recycle }
 internal sealed record RemoteIisChange(RemoteResource Resource, string Name, RemoteAction Action, bool SkipInactive = false, long? SiteId = null);
 internal sealed record RemoteIisItem(string Name, string State, string? Bindings = null, long? Id = null);
-internal sealed record RemoteIisInventory(bool Iis, RemoteIisItem[] Sites, RemoteIisItem[] Pools, string? Recycle = null);
+internal sealed record RemoteIisInventory(bool Iis, RemoteIisItem[] Sites, RemoteIisItem[] Pools, string? Recycle = null, string? OperationError = null);
 
 internal static partial class RemoteIis
 {
@@ -149,6 +149,7 @@ internal static partial class RemoteIis
                         return [pscustomobject]@{ Iis = $false; Sites = @(); Pools = @() }
                     }
                     $recycle = $null
+                    $operationError = $null
                     if ($operation -ne 'null') {
                         $change = ConvertFrom-Json -InputObject $operation
                         if ($change.Resource -notin 'Site', 'Pool' -or $change.Action -notin 'Start', 'Stop', 'Recycle' -or
@@ -156,54 +157,58 @@ internal static partial class RemoteIis
                             ([string]::IsNullOrWhiteSpace($change.Name) -and ($change.Resource -ne 'Site' -or $null -eq $change.SiteId))) {
                             throw 'Unsupported remote IIS operation.'
                         }
-                        Add-Type -Path (Join-Path $env:SystemRoot 'System32\inetsrv\Microsoft.Web.Administration.dll')
-                        function Find-RivetResource($manager, $change) {
-                            $name = [string]$change.Name
-                            if ($change.Resource -eq 'Site') {
-                                if ($null -ne $change.SiteId) {
-                                    return $manager.get_Sites() | Where-Object { $_.Id -eq $change.SiteId } | Select-Object -First 1
-                                }
-                                return $manager.get_Sites()[$name]
-                            }
-                            return $manager.get_ApplicationPools()[$name]
-                        }
-                        $manager = [Microsoft.Web.Administration.ServerManager]::new()
-                        $oldWorkers = @()
-                        $desired = if ($change.Action -eq 'Stop') { 'Stopped' } else { 'Started' }
                         try {
-                            $target = Find-RivetResource $manager $change
-                            if ($null -eq $target) { throw 'This IIS resource no longer exists on the remote server.' }
-                            $state = [string]$target.State
-                            if ($state -notin 'Started', 'Stopped') { throw 'The resource state is changing. Refresh and try again.' }
-                            if ($change.Action -eq 'Recycle') {
-                                if ($state -eq 'Stopped' -and $change.SkipInactive) { $recycle = 'skipped' }
-                                elseif ($state -ne 'Started') { throw 'The application pool is stopped.' }
-                                else {
-                                    $oldWorkers = @($target.WorkerProcesses | ForEach-Object ProcessId)
-                                    $null = $target.Recycle()
-                                }
-                            } elseif ($state -ne $desired) {
-                                if ($change.Action -eq 'Start') { $null = $target.Start() }
-                                else { $null = $target.Stop() }
-                            }
-                        } finally { $manager.Dispose() }
-                        if ($recycle -ne 'skipped') {
-                            $deadline = [Diagnostics.Stopwatch]::StartNew()
-                            do {
-                                $manager = [Microsoft.Web.Administration.ServerManager]::new()
-                                try {
-                                    $target = Find-RivetResource $manager $change
-                                    $confirmed = $null -ne $target -and [string]$target.State -eq $desired
-                                    if ($confirmed -and $change.Action -eq 'Recycle') {
-                                        $confirmed = $oldWorkers.Count -eq 0 -or @($target.WorkerProcesses | Where-Object {
-                                            $_.State -eq 'Running' -and $_.ProcessId -notin $oldWorkers }).Count -gt 0
-                                        if ($confirmed) { $recycle = if ($oldWorkers.Count -eq 0) { 'idle' } else { 'replaced' } }
+                            Add-Type -Path (Join-Path $env:SystemRoot 'System32\inetsrv\Microsoft.Web.Administration.dll')
+                            function Find-RivetResource($manager, $change) {
+                                $name = [string]$change.Name
+                                if ($change.Resource -eq 'Site') {
+                                    if ($null -ne $change.SiteId) {
+                                        return $manager.get_Sites() | Where-Object { $_.Id -eq $change.SiteId } | Select-Object -First 1
                                     }
-                                } finally { $manager.Dispose() }
-                                if (!$confirmed) { Start-Sleep -Milliseconds 180 }
-                        } until ($confirmed -or $deadline.Elapsed.TotalSeconds -ge 10)
-                        if (!$confirmed) { throw 'IIS did not confirm the requested operation. Refresh to check the current state.' }
-                        }
+                                    return $manager.get_Sites()[$name]
+                                }
+                                return $manager.get_ApplicationPools()[$name]
+                            }
+                            $manager = [Microsoft.Web.Administration.ServerManager]::new()
+                            $oldWorkers = @()
+                            $desired = if ($change.Action -eq 'Stop') { 'Stopped' } else { 'Started' }
+                            try {
+                                $target = Find-RivetResource $manager $change
+                                $state = if ($null -ne $target) { [string]$target.State } else { '' }
+                                if ($change.Action -eq 'Recycle' -and $change.SkipInactive -and
+                                    ($null -eq $target -or $state -in 'Stopped', 'Stopping')) {
+                                    $recycle = 'skipped'
+                                } else {
+                                    if ($null -eq $target) { throw 'This IIS resource no longer exists on the remote server.' }
+                                    if ($state -notin 'Started', 'Stopped') { throw 'The resource state is changing. Refresh and try again.' }
+                                    if ($change.Action -eq 'Recycle') {
+                                        if ($state -ne 'Started') { throw 'The application pool is stopped.' }
+                                        $oldWorkers = @($target.WorkerProcesses | Where-Object ProcessId -gt 0 | ForEach-Object ProcessId)
+                                        $null = $target.Recycle()
+                                    } elseif ($state -ne $desired) {
+                                        if ($change.Action -eq 'Start') { $null = $target.Start() }
+                                        else { $null = $target.Stop() }
+                                    }
+                                }
+                            } finally { $manager.Dispose() }
+                            if ($recycle -ne 'skipped') {
+                                $deadline = [Diagnostics.Stopwatch]::StartNew()
+                                do {
+                                    $manager = [Microsoft.Web.Administration.ServerManager]::new()
+                                    try {
+                                        $target = Find-RivetResource $manager $change
+                                        $confirmed = $null -ne $target -and [string]$target.State -eq $desired
+                                        if ($confirmed -and $change.Action -eq 'Recycle') {
+                                            $confirmed = $oldWorkers.Count -eq 0 -or @($target.WorkerProcesses | Where-Object {
+                                                $_.State -eq 'Running' -and $_.ProcessId -gt 0 -and $_.ProcessId -notin $oldWorkers }).Count -gt 0
+                                            if ($confirmed) { $recycle = if ($oldWorkers.Count -eq 0) { 'idle' } else { 'replaced' } }
+                                        }
+                                    } finally { $manager.Dispose() }
+                                    if (!$confirmed) { Start-Sleep -Milliseconds 180 }
+                                } until ($confirmed -or $deadline.Elapsed.TotalSeconds -ge 10)
+                                if (!$confirmed) { throw 'IIS did not confirm the requested operation. Refresh to check the current state.' }
+                            }
+                        } catch { $operationError = $_.Exception.Message }
                     }
                     $siteLines = & $appcmd list site /xml
                     if ($LASTEXITCODE -ne 0) { throw 'IIS could not read sites with this account.' }
@@ -215,9 +220,9 @@ internal static partial class RemoteIis
                     $pools = @(([xml]($poolLines -join "`n")).appcmd.APPPOOL | Where-Object { $_ } | ForEach-Object {
                         [pscustomobject]@{ Name = [string]$_.'APPPOOL.NAME'; State = [string]$_.state }
                     })
-                    [pscustomobject]@{ Iis = $true; Sites = $sites; Pools = $pools; Recycle = $recycle }
+                    [pscustomobject]@{ Iis = $true; Sites = $sites; Pools = $pools; Recycle = $recycle; OperationError = $operationError }
                 }
                 [Console]::WriteLine((@{Iis = $result.Iis; Sites = @($result.Sites | Where-Object { $_ } | Select-Object Name, State, Bindings, Id);
-                    Pools = @($result.Pools | Where-Object { $_ } | Select-Object Name, State); Recycle = $result.Recycle} | ConvertTo-Json -Depth 4 -Compress))
+                    Pools = @($result.Pools | Where-Object { $_ } | Select-Object Name, State); Recycle = $result.Recycle; OperationError = $result.OperationError} | ConvertTo-Json -Depth 4 -Compress))
         """ + "\n" + SessionFooter;
 }

@@ -108,23 +108,21 @@ public partial class MainWindow
         }
     }
 
-    private async Task RefreshRemoteIis(RemoteIisChange? change = null)
+    private async Task<string?> RefreshRemoteIis(RemoteIisChange? change = null)
     {
         var profile = remoteProfile;
-        if (profile is null || remoteRequest == profile.Id || (change is not null && !remoteVerified)) return;
+        if (!ready || profile is null || remoteRequest == profile.Id || (change is not null && !remoteVerified)) return null;
         var token = remoteLifetime.Token;
         remoteRequest = profile.Id;
         var inventoryChanged = false;
         try
         {
-            if (remoteStore is not null && remoteStore.Load()?.Id != profile.Id)
-                throw new InvalidOperationException(T("A ligação guardada foi alterada noutra instância."));
-            using var password = profile.OpenPassword();
+            using var password = profile.OpenPassword(remoteStore);
             var result = demo ? RefreshDemo(profile.Inventory, change)
                 : await RemoteIis.Read(profile.Endpoint, profile.Account, password, token, change);
-            if (token.IsCancellationRequested || remoteProfile?.Id != profile.Id) return;
+            if (token.IsCancellationRequested || remoteProfile?.Id != profile.Id) return null;
             if (!result.Iis) throw new InvalidOperationException(T("Ferramentas de gestão do IIS em falta"));
-            var updated = profile with { Inventory = result with { Recycle = null } };
+            var updated = profile with { Inventory = result with { Recycle = null, OperationError = null } };
             remoteProfile = updated;
             remoteVerified = true;
             remoteError = null;
@@ -134,6 +132,7 @@ public partial class MainWindow
                 try { remoteStore?.Save(updated, onlyIfCurrent: true); }
                 catch (Exception error) { Toast(ErrorText(error), true); }
             }
+            return string.IsNullOrWhiteSpace(result.OperationError) ? null : ErrorText(new InvalidOperationException(result.OperationError));
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {
@@ -141,9 +140,11 @@ public partial class MainWindow
             {
                 remoteVerified = false;
                 remoteError = error is CryptographicException ? T("Volte a guardar as credenciais do IIS remoto.") : ErrorText(error);
+                return remoteError;
             }
+            return null;
         }
-        catch (Exception) when (token.IsCancellationRequested) { }
+        catch (Exception) when (token.IsCancellationRequested) { return null; }
         finally
         {
             if (remoteRequest == profile.Id) remoteRequest = null;
@@ -196,8 +197,9 @@ public partial class MainWindow
                     if (state.Running() && !FormWindow.Confirm(this, "Parar recurso remoto",
                         Format("Aplicar a operação a «{0}» em {1}?", item.Name, host))) return;
                     StartProgress(button);
-                    await RefreshRemoteIis(new(resource, item.Name, state.Running() ? RemoteAction.Stop : RemoteAction.Start, SiteId: isSite ? item.Id : null));
-                    if (remoteError is not null) Toast(remoteError, true);
+                    var error = await RefreshRemoteIis(new(resource, item.Name,
+                        state.Running() ? RemoteAction.Stop : RemoteAction.Start, SiteId: isSite ? item.Id : null));
+                    if (error is not null) Toast(error, true);
                 } : null,
                 url, displayedState: !remoteVerified ? T("Por confirmar") : null);
         }
@@ -242,7 +244,7 @@ public partial class MainWindow
         }
         if (remoteProfile is { } profile)
         {
-            IIisConfiguration? service = demo ? remoteDemo : new RemoteIisService(profile, remoteLifetime.Token);
+            IIisConfiguration? service = demo ? remoteDemo : new RemoteIisService(profile, remoteLifetime.Token, remoteStore);
             if (service is not null)
             {
                 destinations.AddRange(profile.Inventory.Sites.Where(site => profile.Id != sourceDevice ||
@@ -271,7 +273,7 @@ public partial class MainWindow
                     () => RefreshRemoteIis(), profile.Id);
                 return;
             }
-            var service = new RemoteIisService(profile, remoteLifetime.Token);
+            var service = new RemoteIisService(profile, remoteLifetime.Token, remoteStore);
             await ResourceWindow.Remote(this, service, new RemoteJobService(service), resource, name, service.Host,
                 id => service.Describe(resource, name, id), () => RefreshRemoteIis(), profile.Id);
         }

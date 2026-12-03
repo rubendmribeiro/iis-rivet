@@ -1,3 +1,4 @@
+using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 
@@ -5,9 +6,11 @@ namespace IISRivet;
 
 internal sealed record RemoteIisDetails(SiteInfo? Site, PoolInfo[] Pools);
 
-internal sealed class RemoteIisService(RemoteIisProfile profile, CancellationToken cancellation) : IIisConfiguration
+internal sealed class RemoteIisService(RemoteIisProfile profile, CancellationToken cancellation,
+    RemoteIisProfileStore? store = null) : IIisConfiguration
 {
-    private sealed record PublicCertificateInfo(byte[]? PublicCertificate, bool HasPrivateKey);
+    private sealed record PublicCertificateInfo(string Hash, byte[] PublicCertificate);
+    private sealed record BindingCertificateStore(string Store, bool Available, PublicCertificateInfo[] Certificates);
 
     private sealed record LogFile(string Path, long? SiteId, string? Head, string Tail, bool Truncated);
     private sealed record LogEvent(DateTimeOffset When, string Provider, int Id, byte? Level, string? Description, string Xml);
@@ -49,7 +52,7 @@ internal sealed class RemoteIisService(RemoteIisProfile profile, CancellationTok
         object? previous = null, string script = RemoteIis.ConfigurationScript)
     {
         cancellation.ThrowIfCancellationRequested();
-        using var password = profile.OpenPassword();
+        using var password = profile.OpenPassword(store);
         var request = JsonSerializer.Serialize(new { Operation = operation, Name = name, Id = id, Input = input, Previous = previous });
         return RemoteIis.Execute<T>(profile.Endpoint, profile.Account, password, cancellation, script, request)
             .GetAwaiter().GetResult();
@@ -79,8 +82,12 @@ internal sealed class RemoteIisService(RemoteIisProfile profile, CancellationTok
 
     private RemoteIisInventory Change(RemoteIisChange change)
     {
-        using var password = profile.OpenPassword();
-        return RemoteIis.Read(profile.Endpoint, profile.Account, password, cancellation, change).GetAwaiter().GetResult();
+        cancellation.ThrowIfCancellationRequested();
+        using var password = profile.OpenPassword(store);
+        var result = RemoteIis.Read(profile.Endpoint, profile.Account, password, cancellation, change).GetAwaiter().GetResult();
+        if (!result.Iis) throw new InvalidOperationException("Ferramentas de gestão do IIS em falta");
+        if (result.OperationError is { Length: > 0 } error) throw new InvalidOperationException(error);
+        return result;
     }
 
     public void SaveBinding(long id, BindingInfo? previous, BindingInfo? input) =>
@@ -89,16 +96,37 @@ internal sealed class RemoteIisService(RemoteIisProfile profile, CancellationTok
     public IReadOnlyList<CertificateInfo> Certificates() => Request<CertificateInfo[]>("Certificates")
         .OrderBy(item => item.Label, StringComparer.CurrentCultureIgnoreCase).ToArray();
 
-    public TlsState CheckTls(BindingInfo binding)
+    public TlsState CheckTls(BindingInfo binding) => CheckTls([binding])[0];
+
+    public IReadOnlyList<TlsState> CheckTls(IReadOnlyList<BindingInfo> bindings)
     {
-        if (binding.Protocol != "https" || (binding.SslFlags & 2) != 0 || !binding.CertificateReadable)
-            return TlsState.Unknown;
-        if (binding.Certificate is not { } identity) return TlsState.Invalid;
-        if (binding.BrowserUrl is not { } url) return TlsState.Unknown;
-        var certificate = Request<PublicCertificateInfo>("Certificate", identity.Store, input: identity.Hash);
-        if (!certificate.HasPrivateKey || certificate.PublicCertificate is null) return TlsState.Invalid;
-        using var publicCertificate = X509CertificateLoader.LoadCertificate(certificate.PublicCertificate);
-        return IisService.CheckCertificate(publicCertificate, url);
+        var requests = bindings.Where(CanCheck).Select(binding => binding.Certificate).OfType<CertificateInfo>()
+            .GroupBy(certificate => certificate.Store, StringComparer.OrdinalIgnoreCase)
+            .Select(group => new { Store = group.Key, Hashes = group.Select(certificate => Convert.ToHexString(certificate.Hash)).Distinct().ToArray() })
+            .ToArray();
+        var stores = requests.Length == 0 ? [] : Request<BindingCertificateStore[]>("CertificatesForBindings", input: requests);
+        var byStore = stores.ToDictionary(store => store.Store, StringComparer.OrdinalIgnoreCase);
+        return bindings.Select(Check).ToArray();
+
+        static bool CanCheck(BindingInfo binding) =>
+            binding.Protocol == "https" && (binding.SslFlags & 2) == 0 && binding.CertificateReadable;
+
+        TlsState Check(BindingInfo binding)
+        {
+            if (!CanCheck(binding)) return TlsState.Unknown;
+            if (binding.Certificate is not { } identity) return TlsState.Invalid;
+            if (binding.BrowserUrl is not { } url || !byStore.TryGetValue(identity.Store, out var store) || !store.Available)
+                return TlsState.Unknown;
+            var hash = Convert.ToHexString(identity.Hash);
+            var match = store.Certificates.FirstOrDefault(certificate => string.Equals(certificate.Hash, hash, StringComparison.OrdinalIgnoreCase));
+            if (match is null) return TlsState.Invalid;
+            try
+            {
+                using var publicCertificate = X509CertificateLoader.LoadCertificate(match.PublicCertificate);
+                return IisService.CheckCertificate(publicCertificate, url);
+            }
+            catch (Exception error) when (error is CryptographicException or ArgumentException) { return TlsState.Unknown; }
+        }
     }
 
     public IReadOnlyList<VariableInfo> Variables(string name) => Request<VariableInfo[]>("Variables", name);

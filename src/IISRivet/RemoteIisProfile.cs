@@ -17,7 +17,7 @@ internal sealed record RemoteIisProfile(Guid Id, Uri Endpoint, string Account, b
         {
             Marshal.Copy(pointer, plain, 0, plain.Length);
             var protectedPassword = ProtectedData.Protect(plain, Purpose(endpoint, account), DataProtectionScope.CurrentUser);
-            return new(Guid.NewGuid(), endpoint, account, protectedPassword, inventory with { Recycle = null });
+            return new(Guid.NewGuid(), endpoint, account, protectedPassword, inventory with { Recycle = null, OperationError = null });
         }
         finally
         {
@@ -26,8 +26,10 @@ internal sealed record RemoteIisProfile(Guid Id, Uri Endpoint, string Account, b
         }
     }
 
-    internal SecureString OpenPassword()
+    internal SecureString OpenPassword(RemoteIisProfileStore? store = null)
     {
+        if (store is not null && store.Load()?.Id != Id)
+            throw new InvalidOperationException(Lang.T("A ligação guardada foi alterada noutra instância."));
         var plain = ProtectedData.Unprotect(Password, Purpose(Endpoint, Account), DataProtectionScope.CurrentUser);
         var secret = new SecureString();
         try
@@ -54,15 +56,23 @@ internal sealed class RemoteIisProfileStore(string? storagePath = null)
         try
         {
             var saved = JsonSerializer.Deserialize<RemoteIisProfile>(File.ReadAllText(path));
-            if (saved is not { Endpoint.IsAbsoluteUri: true, Inventory: { Iis: true, Sites: not null, Pools: not null }, Password.Length: > 0 }
+            if (saved is not { Endpoint.IsAbsoluteUri: true, Inventory: { Iis: true }, Password.Length: > 0 }
+                || saved.Id == Guid.Empty || !ValidInventory(saved.Inventory.Sites) || !ValidInventory(saved.Inventory.Pools)
                 || string.IsNullOrWhiteSpace(saved.Account) || saved.Account.Any(char.IsControl)
-                || saved.Endpoint != RemoteIis.Endpoint(saved.Endpoint.Host, saved.Endpoint.Scheme == "https"))
-                throw new InvalidDataException(Lang.T("A ligação guardada do IIS remoto é inválida."));
+                || !string.Equals(saved.Endpoint.AbsoluteUri,
+                    RemoteIis.Endpoint(saved.Endpoint.Host, saved.Endpoint.Scheme == "https").AbsoluteUri, StringComparison.Ordinal))
+                throw InvalidProfile();
             return saved;
         }
         catch (FileNotFoundException) { return null; }
         catch (DirectoryNotFoundException) { return null; }
+        catch (Exception error) when (error is JsonException or InvalidOperationException) { throw InvalidProfile(); }
     }
+
+    private static bool ValidInventory(RemoteIisItem[]? items) => items is not null &&
+        items.All(item => item is not null && !string.IsNullOrWhiteSpace(item.Name));
+
+    private static InvalidDataException InvalidProfile() => new(Lang.T("A ligação guardada do IIS remoto é inválida."));
 
     internal bool Save(RemoteIisProfile profile, bool onlyIfCurrent = false) => UpdateFile(() =>
     {

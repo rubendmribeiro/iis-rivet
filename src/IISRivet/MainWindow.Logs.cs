@@ -238,7 +238,7 @@ public partial class MainWindow
         {
             result = await Task.Run(() => profile is null ? iis.Logs(scope, request.Token) :
                 demo ? remoteDemo?.Logs(scope, request.Token) ?? new IisLogResult([], [remoteError ?? T("IIS remoto indisponível")]) :
-                new RemoteIisService(profile, request.Token).Logs(scope), request.Token);
+                new RemoteIisService(profile, request.Token, remoteStore).Logs(scope), request.Token);
         }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error) { result = new([], [ErrorText(error)]); }

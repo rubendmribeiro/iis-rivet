@@ -200,19 +200,25 @@ internal static partial class RemoteIis
                                     } finally { $store.Dispose() }
                                 })
                             }
-                            'Certificate' {
-                                $store = Store $request.Name
-                                try {
-                                    $data = @{ PublicCertificate = $null; HasPrivateKey = $false }
-                                    foreach ($cert in $store.Certificates) {
-                                        try {
-                                            if ([Convert]::ToBase64String($cert.GetCertHash()) -ceq $request.Input) {
-                                                $data.PublicCertificate = [Convert]::ToBase64String($cert.RawData)
-                                                $data.HasPrivateKey = $cert.HasPrivateKey
-                                            }
-                                        } finally { $cert.Dispose() }
+                            'CertificatesForBindings' {
+                                $data = @(foreach ($group in $request.Input) {
+                                    $name = [string]$group.Store
+                                    try { $store = Store $name }
+                                    catch {
+                                        @{ Store = $name; Available = $false; Certificates = @() }
+                                        continue
                                     }
-                                } finally { $store.Dispose() }
+                                    try {
+                                        $certificates = @(foreach ($cert in $store.Certificates) {
+                                            try {
+                                                if ($cert.HasPrivateKey -and $cert.Thumbprint -in $group.Hashes) {
+                                                    @{ Hash = $cert.Thumbprint; PublicCertificate = [Convert]::ToBase64String($cert.RawData) }
+                                                }
+                                            } finally { $cert.Dispose() }
+                                        })
+                                        @{ Store = $name; Available = $true; Certificates = $certificates }
+                                    } finally { $store.Dispose() }
+                                })
                             }
                             'SaveBinding' {
                                 $site = Site
