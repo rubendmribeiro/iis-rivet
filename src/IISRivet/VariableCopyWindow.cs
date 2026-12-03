@@ -30,6 +30,7 @@ internal static class VariableCopyWindow
         form.Body.Children.Add(busy);
         form.Body.Children.Add(targetLine);
 
+        var checkStyle = MainWindow.StyleFor("SelectionCheckBox");
         var rows = new StackPanel();
         var selected = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var checks = new List<CheckBox>();
@@ -47,7 +48,7 @@ internal static class VariableCopyWindow
             Child = new ScrollViewer { MaxHeight = 208, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = rows }
         });
         var overwrite = form.Check("Substituir variáveis com o mesmo nome", false);
-        form.Hint("O pool de destino é reciclado após a cópia, se houver alterações e estiver em execução.");
+        overwrite.Style = checkStyle;
 
         VariableCopyTarget? target = null;
         VariableCopyFeedback? feedback = null;
@@ -65,7 +66,7 @@ internal static class VariableCopyWindow
         foreach (var item in entries)
         {
             var label = MainWindow.Txt(item.Name, 12, "Text", false, false);
-            var check = new CheckBox { Content = label, MinHeight = 29 };
+            var check = new CheckBox { Style = checkStyle, Content = label, MinHeight = 29 };
             AutomationProperties.SetName(check, item.Name);
             check.Checked += (_, _) => { selected.Add(item.Name); UpdateSelection(); };
             check.Unchecked += (_, _) => { selected.Remove(item.Name); UpdateSelection(); };
@@ -85,30 +86,32 @@ internal static class VariableCopyWindow
             var result = await main.LoadData(() => destination.Service.ReadVariableCopyTarget(destination.SiteId, destination.Site));
             if (closed || version != readVersion) return;
             busy.Visibility = Visibility.Collapsed;
-            targetLine.Visibility = Visibility.Visible;
             if (result.Error is not null)
             {
-                targetLine.Text = result.Error;
-                targetLine.Foreground = MainWindow.Brush("Danger");
+                ShowTargetNotice(result.Error, "Danger");
                 return;
             }
             var resolved = result.Value!;
             if (sourceDevice == destination.DeviceId && string.Equals(sourcePool, resolved.Pool, StringComparison.OrdinalIgnoreCase))
             {
-                targetLine.Text = Lang.T("O site selecionado usa o mesmo pool de origem.");
-                targetLine.Foreground = MainWindow.Brush("Alert");
+                ShowTargetNotice(Lang.T("O site selecionado usa o mesmo pool de origem."), "Alert");
                 return;
             }
 
             target = resolved;
-            targetLine.Foreground = MainWindow.Brush("Muted");
-            targetLine.Text = MainWindow.Format("Pool de destino · {0}", target.Pool);
             if (target.PoolSites > 1)
-                targetLine.Text += Environment.NewLine + MainWindow.Format("Pool partilhado por {0} sites.", target.PoolSites);
+                ShowTargetNotice(MainWindow.Format("Pool partilhado por {0} sites.", target.PoolSites), "Muted");
             UpdateSelection();
         };
 
         return form.ShowDialog() == true ? feedback : null;
+
+        void ShowTargetNotice(string text, string color)
+        {
+            targetLine.Text = text;
+            targetLine.Foreground = MainWindow.Brush(color);
+            targetLine.Visibility = Visibility.Visible;
+        }
 
         void ToggleAll()
         {

@@ -64,9 +64,7 @@ internal static class Lang
         Limpar seleção|Borrar selección|Effacer la sélection|Auswahl aufheben|Deseleziona tutto
         Copiar|Copiar|Copier|Kopieren|Copia
         Substituir variáveis com o mesmo nome|Reemplazar variables con el mismo nombre|Remplacer les variables du même nom|Gleichnamige Variablen ersetzen|Sostituisci le variabili con lo stesso nome
-        O pool de destino é reciclado após a cópia, se houver alterações e estiver em execução.|El grupo de destino se recicla tras la copia si hubo cambios y está en ejecución.|Le pool de destination est recyclé après la copie s’il est actif et a été modifié.|Der Zielpool wird nach dem Kopieren recycelt, wenn er läuft und Änderungen vorliegen.|Il pool di destinazione viene riciclato dopo la copia se è in esecuzione e ci sono modifiche.
         O site selecionado usa o mesmo pool de origem.|El sitio seleccionado usa el mismo grupo de origen.|Le site sélectionné utilise le pool source.|Die gewählte Website verwendet den Quellpool.|Il sito selezionato usa il pool di origine.
-        Pool de destino · {0}|Grupo de destino · {0}|Pool de destination · {0}|Zielpool · {0}|Pool di destinazione · {0}
         Selecione um site de destino.|Selecciona un sitio de destino.|Sélectionnez un site de destination.|Wählen Sie eine Zielwebsite aus.|Seleziona un sito di destinazione.
         Selecione pelo menos uma variável.|Selecciona al menos una variable.|Sélectionnez au moins une variable.|Wählen Sie mindestens eine Variable aus.|Seleziona almeno una variabile.
         A seleção contém nomes de variáveis duplicados.|La selección contiene nombres de variables duplicados.|La sélection contient des noms de variables en double.|Die Auswahl enthält doppelte Variablennamen.|La selezione contiene nomi di variabili duplicati.
@@ -336,9 +334,7 @@ internal static class Lang
         Limpar seleção|Clear selection
         Copiar|Copy
         Substituir variáveis com o mesmo nome|Overwrite variables with the same name
-        O pool de destino é reciclado após a cópia, se houver alterações e estiver em execução.|If the copy changes any variables, the destination pool recycles when it is running.
         O site selecionado usa o mesmo pool de origem.|The selected site uses the source pool.
-        Pool de destino · {0}|Destination pool · {0}
         Selecione um site de destino.|Select a destination site.
         Selecione pelo menos uma variável.|Select at least one variable.
         A seleção contém nomes de variáveis duplicados.|The selection contains duplicate variable names.
