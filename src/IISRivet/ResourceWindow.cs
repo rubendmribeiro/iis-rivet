@@ -7,9 +7,9 @@ using static IISRivet.MainWindow;
 
 namespace IISRivet;
 
-internal sealed class ResourceWindow
+internal sealed partial class ResourceWindow
 {
-    private enum Section { General, Variables, Cron, Sites }
+    private enum Section { General, Variables, Cron, Deployment, Sites }
     private readonly MainWindow main;
     private readonly IIisConfiguration iis;
     private readonly IIisService? local;
@@ -166,6 +166,8 @@ internal sealed class ResourceWindow
                 await ReadSection(() => (IReadOnlyList<JobInfo>)scheduler!.List().Where(job => job.SiteId == site.Id).ToArray(), render);
             if (!closed && render == renderVersion) Cron(site, jobs.Item1 ?? [], jobs.Item2);
         }
+        else if (active == Section.Deployment && site is not null)
+            await RenderDeployment(site, render);
         else if (active == Section.Sites && pool is not null)
             PoolSites(pool);
         else
@@ -249,16 +251,16 @@ internal sealed class ResourceWindow
         }
     }
 
-    private async Task<(T? Value, string? Error)> ReadSection<T>(Func<T> read, int render)
+    private async Task<(T? Value, string? Error)> ReadSection<T>(Func<T> read, int render, bool allowLocal = false)
     {
-        SetLoading(true);
+        SetLoading(true, allowLocal);
         try { return await main.LoadData(read); }
         finally { if (!closed && render == renderVersion) SetLoading(false); }
     }
 
-    private void SetLoading(bool visible)
+    private void SetLoading(bool visible, bool allowLocal = false)
     {
-        if (describe is null) return;
+        if (visible && describe is null && !allowLocal) return;
         if (!visible)
         {
             if (loadingRing is null) return;
@@ -286,7 +288,11 @@ internal sealed class ResourceWindow
         tabs.Margin = new Thickness(9, 3, 12, 0);
         AddTab(Section.General, "Geral", "adjustments-horizontal");
         AddTab(Section.Variables, "Variáveis", "variable");
-        if (hasSite) AddTab(Section.Cron, "Cron", "clock");
+        if (hasSite)
+        {
+            AddTab(Section.Cron, "Cron", "clock");
+            AddTab(Section.Deployment, "Automatic deploy", "arrow-up-tray");
+        }
         else AddTab(Section.Sites, "Sites", "globe-alt");
         tabs.SelectedIndex = 0;
         tabs.SelectionChanged += async (_, e) =>
@@ -389,6 +395,14 @@ internal sealed class ResourceWindow
             if (main.Site(id) is not { } site) { await Render(); return; }
             if (main.JobsError is not null) { await Render(main.JobsError, true); return; }
             if (main.Jobs(id).Count > 0) { await Render(T("Remova os crons do site antes de o remover."), true); return; }
+            var deployment = await main.LoadData(() => main.DeploymentFor(null).Status(site).GetAwaiter().GetResult());
+            if (closed) return;
+            if (deployment.Error is not null) { await Render(deployment.Error, true); return; }
+            if (deployment.Value?.Plan is not null)
+            {
+                await Render(T("Remova a publicação automática antes de remover o site."), true);
+                return;
+            }
             if (Confirm("Remover site", Format("Remover «{0}» do IIS? Os ficheiros e o application pool são mantidos.", site.Name)))
                 await Change(() => local!.DeleteSite(id));
         }

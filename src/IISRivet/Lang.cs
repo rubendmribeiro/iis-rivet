@@ -21,6 +21,38 @@ internal static class Lang
     }
 
     private static readonly Dictionary<string, string[]> Extra = """
+        Remover publicação automática|Eliminar publicación automática|Supprimer le déploiement automatique|Automatische Bereitstellung entfernen|Rimuovi distribuzione automatica
+        Copiar workflow .NET|Copiar workflow .NET|Copier le workflow .NET|.NET-Workflow kopieren|Copia workflow .NET
+        Opções avançadas|Opciones avanzadas|Options avancées|Erweiterte Optionen|Opzioni avanzate
+        Ligar repositório|Vincular repositorio|Connecter un dépôt|Repository verbinden|Collega repository
+        Repositórios ligados|Repositorios vinculados|Dépôts connectés|Verbundene Repositorys|Repository collegati
+        Atualizar credencial|Actualizar credencial|Mettre à jour le jeton|Zugangsdaten aktualisieren|Aggiorna credenziale
+        Repositório (proprietário/repositório)|Repositorio (propietario/repositorio)|Dépôt (propriétaire/dépôt)|Repository (Inhaber/Repository)|Repository (proprietario/repository)
+        Token GitHub|Token de GitHub|Jeton GitHub|GitHub-Token|Token GitHub
+        Criar token no GitHub|Crear token en GitHub|Créer un jeton GitHub|GitHub-Token erstellen|Crea token GitHub
+        Repositório|Repositorio|Dépôt|Repository|Repository
+        Artefacto|Artefacto|Artefact|Artefakt|Artefatto
+        Intervalo (minutos)|Intervalo (minutos)|Intervalle (minutes)|Intervall (Minuten)|Intervallo (minuti)
+        URL de verificação (opcional)|URL de comprobación (opcional)|URL de vérification (facultative)|Prüf-URL (optional)|URL di verifica (facoltativo)
+        Publicação automática|Publicación automática|Déploiement automatique|Automatische Bereitstellung|Distribuzione automatica
+        Configurar publicação|Configurar publicación|Configurer le déploiement|Bereitstellung konfigurieren|Configura distribuzione
+        Editar publicação|Editar publicación|Modifier le déploiement|Bereitstellung bearbeiten|Modifica distribuzione
+        Publicar agora|Publicar ahora|Déployer maintenant|Jetzt bereitstellen|Distribuisci ora
+        Reverter publicação|Revertir publicación|Annuler le déploiement|Bereitstellung zurücksetzen|Ripristina distribuzione
+        Sem publicação configurada.|No hay publicación configurada.|Aucun déploiement configuré.|Keine Bereitstellung konfiguriert.|Nessuna distribuzione configurata.
+        Pausado|En pausa|En pause|Pausiert|In pausa
+        Publicação em curso…|Publicación en curso…|Déploiement en cours…|Bereitstellung läuft…|Distribuzione in corso…
+        Versão ativa · {0}|Versión activa · {0}|Version active · {0}|Aktive Version · {0}|Versione attiva · {0}
+        Histórico|Historial|Historique|Verlauf|Cronologia
+        Publicado|Publicado|Déployé|Bereitgestellt|Distribuito
+        A aguardar build|Esperando compilación|En attente de compilation|Warten auf den Build|In attesa della build
+        Falha na build|Error de compilación|Échec de compilation|Build fehlgeschlagen|Build non riuscita
+        Revertido|Revertido|Rétabli|Zurückgesetzt|Ripristinato
+        Falha na publicação|Error de publicación|Échec du déploiement|Bereitstellung fehlgeschlagen|Distribuzione non riuscita
+        Abrir IIS Rivet|Abrir IIS Rivet|Ouvrir IIS Rivet|IIS Rivet öffnen|Apri IIS Rivet
+        Sair|Salir|Quitter|Beenden|Esci
+        Ligue primeiro um repositório GitHub em Definições.|Vincula primero un repositorio GitHub en Configuración.|Connectez d’abord un dépôt GitHub dans Paramètres.|Verbinden Sie zuerst ein GitHub-Repository in den Einstellungen.|Collega prima un repository GitHub nelle Impostazioni.
+        A tarefa de publicação não existe. Guarde novamente a configuração.|Falta la tarea de publicación. Guarda de nuevo la configuración.|La tâche de déploiement est manquante. Enregistrez à nouveau les paramètres.|Die Bereitstellungsaufgabe fehlt. Speichern Sie die Einstellungen erneut.|L’attività di distribuzione manca. Salva di nuovo le impostazioni.
         Demonstração|Demostración|Démo|Demo|Demo
         Minimizar|Minimizar|Réduire|Minimieren|Riduci a icona
         Maximizar ou restaurar|Maximizar o restaurar|Agrandir ou restaurer|Maximieren oder wiederherstellen|Ingrandisci o ripristina
@@ -290,6 +322,50 @@ internal static class Lang
         .ToDictionary(parts => parts[0], parts => parts[1..], StringComparer.Ordinal);
 
     private static readonly Dictionary<string, string> EnglishText = """
+        Remover publicação automática|Remove automatic deployment
+        Remover a configuração, o histórico e a tarefa do Windows deste site?|Remove this site's configuration, history, and Windows task?
+        Remova a publicação automática antes de remover o site.|Remove automatic deployment before deleting the site.
+        Copiar workflow .NET|Copy .NET workflow
+        Opções avançadas|Advanced options
+        Ligar repositório|Connect repository
+        Repositórios ligados|Connected repositories
+        Atualizar credencial|Update credential
+        Repositório (proprietário/repositório)|Repository (owner/repository)
+        Token GitHub|GitHub token
+        Criar token no GitHub|Create GitHub token
+        Repositório|Repository
+        Artefacto|Artifact
+        Intervalo (minutos)|Interval (minutes)
+        URL de verificação (opcional)|Health check URL (optional)
+        Publicação automática|Automatic deployment
+        Configurar publicação|Configure deployment
+        Editar publicação|Edit deployment
+        Publicar agora|Deploy now
+        Reverter publicação|Roll back deployment
+        Sem publicação configurada.|No deployment configured.
+        Pausado|Paused
+        Publicação em curso…|Deployment in progress…
+        Versão ativa · {0}|Active version · {0}
+        Histórico|History
+        Publicado|Deployed
+        A aguardar build|Waiting for build
+        Falha na build|Build failed
+        Revertido|Rolled back
+        Falha na publicação|Deployment failed
+        Abrir IIS Rivet|Open IIS Rivet
+        Sair|Exit
+        Ligue primeiro um repositório GitHub em Definições.|Connect a GitHub repository in Settings first.
+        A tarefa de publicação não existe. Guarde novamente a configuração.|The deployment task is missing. Save the settings again.
+        Escolha o proprietário ou organização e o repositório. Dê acesso de leitura a Actions e Contents.|Choose the individual or organization and the repository. Grant read access to Actions and Contents.
+        Remover a ligação local a «{0}»? Para revogar o acesso das tarefas existentes, revogue o token no GitHub.|Remove the local connection to “{0}”? To revoke access for existing tasks, revoke the token on GitHub.
+        Repor a versão anterior deste site?|Restore the previous version of this site?
+        Selecione um repositório GitHub.|Select a GitHub repository.
+        Use um token fine-grained do GitHub.|Use a fine-grained GitHub token.
+        A ligação ao GitHub falhou (HTTP {0}).|GitHub connection failed (HTTP {0}).
+        Indique o repositório no formato proprietário/repositório.|Enter the repository as owner/repository.
+        O GitHub devolveu outro repositório.|GitHub returned a different repository.
+        Indique uma branch e um workflow válidos.|Enter a valid branch and workflow.
+        O workflow selecionado está inativo.|The selected workflow is inactive.
         Abra IISRivet.exe e aceite o pedido de administrador do Windows.|Open IISRivet.exe and accept the Windows administrator prompt.
         Demonstração|Demo
         Minimizar|Minimize

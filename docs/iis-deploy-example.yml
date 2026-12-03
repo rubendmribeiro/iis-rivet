@@ -1,0 +1,25 @@
+# Copy to .github/workflows/deploy.yml in your own repository.
+name: Package for IIS
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  package:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 10.0.x
+      - run: dotnet test --configuration Release
+      - run: dotnet publish path/to/YourWebProject.csproj --configuration Release --output publish
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iis-package
+          path: publish/
+          if-no-files-found: error

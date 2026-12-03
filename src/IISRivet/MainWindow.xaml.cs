@@ -20,6 +20,8 @@ public partial class MainWindow : Window
     private UiPreferences preferences;
     private Page page;
     private bool ready;
+    private TrayIcon? tray;
+    private bool exitRequested;
     private bool loading;
     private bool searchOpen;
     private IisReadiness? iisReadiness;
@@ -35,6 +37,7 @@ public partial class MainWindow : Window
         this.iis = iis;
         this.scheduler = scheduler;
         this.demo = demo;
+        githubProjects = new GitHubProjects(demo);
         remoteStore = profileStore ?? (demo ? null : new RemoteIisProfileStore());
         preferences = initial ?? (demo ? new UiPreferences() : UiPreferences.Load());
         preferences.Apply();
@@ -46,9 +49,21 @@ public partial class MainWindow : Window
                 (source != SearchBox && !SearchBox.IsAncestorOf(source)))) SetSearch(false);
         };
         toastTimer.Tick += (_, _) => { toastTimer.Stop(); Feedback.Visibility = Visibility.Collapsed; };
+        if (!demo)
+        {
+            Application.Current.SessionEnding += OnSessionEnding;
+            Closing += (_, args) =>
+            {
+                if (exitRequested || tray is null) return;
+                args.Cancel = true;
+                Hide();
+            };
+        }
         Closed += (_, _) =>
         {
             ready = false;
+            Application.Current.SessionEnding -= OnSessionEnding;
+            tray?.Dispose();
             toastTimer.Stop();
             logRead?.Cancel();
             remoteLifetime.Cancel();
@@ -81,10 +96,31 @@ public partial class MainWindow : Window
         RenderPage();
         Loaded += async (_, _) =>
         {
+            if (!demo && tray is null)
+            {
+                try { tray = new TrayIcon(ShowFromTray, ExitFromTray); }
+                catch (Exception error) { Toast(ErrorText(error), true); }
+            }
             RestoreRemoteIis();
             if (!demo) _ = CheckUpdates();
             await Refresh();
         };
+    }
+
+    private void OnSessionEnding(object sender, SessionEndingCancelEventArgs args) => exitRequested = true;
+
+    private void ShowFromTray()
+    {
+        if (!IsVisible) Show();
+        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
+        var dialog = OwnedWindows.OfType<Window>().LastOrDefault(window => window.IsVisible);
+        (dialog ?? this).Activate();
+    }
+
+    private void ExitFromTray()
+    {
+        exitRequested = true;
+        Close();
     }
 
     private Task RefreshDashboard(Button? trigger) => Refresh(trigger, refreshRemote: true);
@@ -391,6 +427,7 @@ public partial class MainWindow : Window
                 ApplyPreferences(preferences with { Language = choices[languages.SelectedIndex].Code });
         };
         rows.Children.Add(SettingRow("Idioma", "Idioma da interface", languages));
+        RenderGitHubProjects();
         RenderUpdates();
         var repository = new Uri($"https://github.com/{ReleaseUpdates.Repository}");
         var github = ActionButton(T("Repositório no GitHub"), null, "InlineLink", () =>
@@ -410,6 +447,7 @@ public partial class MainWindow : Window
         catch (Exception error) { Toast(ErrorText(error), true); return; }
         preferences = updated;
         preferences.Apply();
+        tray?.UpdateLanguage();
         RenderPage();
     }
 

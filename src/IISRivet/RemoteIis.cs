@@ -36,11 +36,31 @@ internal static partial class RemoteIis
         password, cancellation, ProbeScript, change is null ? "null" : JsonSerializer.Serialize(new
         { Resource = change.Resource.ToString(), change.Name, Action = change.Action.ToString(), change.SkipInactive, change.SiteId }));
 
-    internal static async Task<T> Execute<T>(Uri endpoint, string account, SecureString password, CancellationToken cancellation,
+    internal static Task<T> Execute<T>(Uri endpoint, string account, SecureString password, CancellationToken cancellation,
         string script, string request)
     {
         if (string.IsNullOrWhiteSpace(account) || account.Any(char.IsControl) || password.Length == 0)
             throw new InvalidOperationException(Lang.T("Indique o utilizador e a palavra-passe."));
+        return RunScript<T>(script, [endpoint.AbsoluteUri, account.Trim(), request, password.Length.ToString(CultureInfo.InvariantCulture)],
+            password, cancellation);
+    }
+
+    internal static Task<T> ExecuteOnServer<T>(string code, string request, RemoteIisProfile? profile,
+        RemoteIisProfileStore? store, CancellationToken cancellation)
+    {
+        if (profile is null) return RunScript<T>(LocalScriptHeader + "\n" + code + "\n" + LocalScriptFooter, [request], null, cancellation);
+        return ExecuteRemote();
+
+        async Task<T> ExecuteRemote()
+        {
+            using var password = profile.OpenPassword(store);
+            return await Execute<T>(profile.Endpoint, profile.Account, password, cancellation,
+                SessionHeader + "\n" + code + "\n" + RemoteJsonFooter + "\n" + SessionFooter, request);
+        }
+    }
+
+    private static async Task<T> RunScript<T>(string script, string[] arguments, SecureString? password, CancellationToken cancellation)
+    {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellation);
         timeout.CancelAfter(TimeSpan.FromSeconds(30));
         var token = timeout.Token;
@@ -71,11 +91,8 @@ internal static partial class RemoteIis
             {
                 var encodedScript = Convert.ToBase64String(utf8.GetBytes(script));
                 await input.WriteLineAsync(encodedScript.AsMemory(), token);
-                await input.WriteLineAsync(endpoint.AbsoluteUri.AsMemory(), token);
-                await input.WriteLineAsync(account.Trim().AsMemory(), token);
-                await input.WriteLineAsync(request.AsMemory(), token);
-                await input.WriteLineAsync(password.Length.ToString(CultureInfo.InvariantCulture).AsMemory(), token);
-                await WritePassword(input, password, token);
+                foreach (var argument in arguments) await input.WriteLineAsync(argument.AsMemory(), token);
+                if (password is not null) await WritePassword(input, password, token);
             }
             await Task.WhenAll(output, errors, process.WaitForExitAsync(token));
             if (process.ExitCode != 0)
@@ -108,6 +125,26 @@ internal static partial class RemoteIis
         }
         finally { Array.Clear(buffer); }
     }
+
+    private const string LocalScriptHeader = """
+        $ErrorActionPreference = 'Stop'
+        $ProgressPreference = 'SilentlyContinue'
+        [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        try {
+            $operation = [Console]::ReadLine()
+        """;
+
+    private const string LocalScriptFooter = """
+        } catch {
+            [Console]::Error.WriteLine($_.Exception.Message)
+            exit 1
+        }
+        """;
+
+    private const string RemoteJsonFooter = """
+                }
+                [Console]::WriteLine([string]$result)
+        """;
 
     private const string SessionHeader = """
         $ErrorActionPreference = 'Stop'

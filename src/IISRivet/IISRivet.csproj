@@ -9,11 +9,16 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\IISRivet.ico</ApplicationIcon>
-    <Version>0.4.7</Version>
+    <Version>0.5.0</Version>
     <Product>IIS Rivet</Product>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.Administration" Version="11.1.0" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <Resource Include="Assets\IISRivet.ico" />
+    <EmbeddedResource Include="..\..\docs\iis-deploy-example.yml" LogicalName="IISRivet.Deployment.Example.yml" />
+    <EmbeddedResource Include="Deployment\*.ps1">
+      <LogicalName>IISRivet.Deployment.%(Filename)%(Extension)</LogicalName>
+    </EmbeddedResource>
   </ItemGroup>
 </Project>
