@@ -208,14 +208,7 @@ internal sealed class IisService(Func<ServerManager>? openConfiguration = null) 
             {
                 var certificate = certificates.OfType<X509Certificate2>().FirstOrDefault(candidate =>
                     string.Equals(candidate.Thumbprint, Convert.ToHexString(identity.Hash), StringComparison.OrdinalIgnoreCase));
-                if (certificate is null || !certificate.HasPrivateKey ||
-                    !certificate.MatchesHostname(url.IdnHost.Trim('[', ']'), allowCommonName: false))
-                    return TlsState.Invalid;
-                using var chain = new X509Chain(useMachineContext: true);
-                chain.ChainPolicy.DisableCertificateDownloads = true;
-                chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
-                chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
-                return chain.Build(certificate) ? TlsState.Valid : TlsState.Invalid;
+                return certificate is null || !certificate.HasPrivateKey ? TlsState.Invalid : CheckCertificate(certificate, url);
             }
             finally { foreach (var certificate in certificates) certificate.Dispose(); }
         }
@@ -223,6 +216,17 @@ internal sealed class IisService(Func<ServerManager>? openConfiguration = null) 
         {
             return TlsState.Unknown;
         }
+    }
+
+    internal static TlsState CheckCertificate(X509Certificate2 certificate, Uri url)
+    {
+        if (!certificate.MatchesHostname(url.IdnHost.Trim('[', ']'), allowCommonName: false))
+            return TlsState.Invalid;
+        using var chain = new X509Chain(useMachineContext: true);
+        chain.ChainPolicy.DisableCertificateDownloads = true;
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.ApplicationPolicy.Add(new Oid("1.3.6.1.5.5.7.3.1"));
+        return chain.Build(certificate) ? TlsState.Valid : TlsState.Invalid;
     }
 
     public void SetPoolRunning(string name, bool running)

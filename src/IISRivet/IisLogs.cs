@@ -103,7 +103,7 @@ internal static partial class IisLogs
             .OrderByDescending(entry => entry.When).ToArray(), notices.Distinct().Take(5).ToArray());
     }
 
-    private static readonly (string Channel, string[] Providers)[] EventSources =
+    internal static readonly (string Channel, string[] Providers)[] EventSources =
     [
         ("System", ["Microsoft-Windows-WAS", "WAS", "Microsoft-Windows-IIS-W3SVC", "W3SVC",
             "Microsoft-Windows-IIS-IISReset", "IIS-IISReset"]),
@@ -117,7 +117,7 @@ internal static partial class IisLogs
         catch (EventLogException) { return null; }
     }
 
-    private static void Add(PriorityQueue<IisLogEntry, DateTimeOffset> entries, IisLogEntry entry,
+    internal static void Add(PriorityQueue<IisLogEntry, DateTimeOffset> entries, IisLogEntry entry,
         LogScope scope, SiteRoute[] sites)
     {
         if (scope.ProblemsOnly && entry.Level is not (LogLevel.Warning or LogLevel.Error)) return;
@@ -137,17 +137,28 @@ internal static partial class IisLogs
         using var stream = File.Open(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
         var length = stream.Length;
         var start = Math.Max(0, length - TailBytes);
-        string? header = null;
+        string? head = null;
         if (start > 0)
         {
-            using var head = new StringReader(ReadSegment(stream, 8192));
-            while (head.ReadLine() is { } line)
-                if (line.TrimStart('\uFEFF').StartsWith("#Fields:", StringComparison.OrdinalIgnoreCase))
-                { header = line.TrimStart('\uFEFF'); break; }
+            head = ReadSegment(stream, 8192);
             stream.Position = start - 1;
         }
         var tail = ReadSegment(stream, (int)Math.Min(TailBytes + 1, length));
-        var first = start == 0 ? 0 : tail.IndexOf('\n') + 1;
+        return ParseW3C(path, fixedSite, sites, head, tail, start > 0);
+    }
+
+    internal static IEnumerable<IisLogEntry> ParseW3C(string path, SiteRoute? fixedSite, SiteRoute[] sites,
+        string? head, string tail, bool truncated)
+    {
+        string? header = null;
+        if (head is not null)
+        {
+            using var linesOfHead = new StringReader(head);
+            while (linesOfHead.ReadLine() is { } line)
+                if (line.TrimStart('\uFEFF').StartsWith("#Fields:", StringComparison.OrdinalIgnoreCase))
+                { header = line.TrimStart('\uFEFF'); break; }
+        }
+        var first = truncated ? tail.IndexOf('\n') + 1 : 0;
         var last = tail.LastIndexOf('\n');
         if (last < first) yield break;
         using var lines = new StringReader(tail[first..(last + 1)]);

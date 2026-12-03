@@ -11,11 +11,11 @@ namespace IISRivet;
 
 internal enum RemoteResource { Site, Pool }
 internal enum RemoteAction { Start, Stop, Recycle }
-internal sealed record RemoteIisChange(RemoteResource Resource, string Name, RemoteAction Action);
-internal sealed record RemoteIisItem(string Name, string State, string? Bindings = null);
+internal sealed record RemoteIisChange(RemoteResource Resource, string Name, RemoteAction Action, bool SkipInactive = false, long? SiteId = null);
+internal sealed record RemoteIisItem(string Name, string State, string? Bindings = null, long? Id = null);
 internal sealed record RemoteIisInventory(bool Iis, RemoteIisItem[] Sites, RemoteIisItem[] Pools, string? Recycle = null);
 
-internal static class RemoteIis
+internal static partial class RemoteIis
 {
     internal static bool IsIp(string host) => IPAddress.TryParse(host.Trim().Trim('[', ']'), out _);
 
@@ -31,8 +31,13 @@ internal static class RemoteIis
         return new UriBuilder(https ? "https" : "http", host, https ? 5986 : 5985, "wsman").Uri;
     }
 
-    internal static async Task<RemoteIisInventory> Read(Uri endpoint, string account, SecureString password,
-        CancellationToken cancellation, RemoteIisChange? change = null)
+    internal static Task<RemoteIisInventory> Read(Uri endpoint, string account, SecureString password,
+        CancellationToken cancellation, RemoteIisChange? change = null) => Execute<RemoteIisInventory>(endpoint, account,
+        password, cancellation, ProbeScript, change is null ? "null" : JsonSerializer.Serialize(new
+        { Resource = change.Resource.ToString(), change.Name, Action = change.Action.ToString(), change.SkipInactive, change.SiteId }));
+
+    internal static async Task<T> Execute<T>(Uri endpoint, string account, SecureString password, CancellationToken cancellation,
+        string script, string request)
     {
         if (string.IsNullOrWhiteSpace(account) || account.Any(char.IsControl) || password.Length == 0)
             throw new InvalidOperationException(Lang.T("Indique o utilizador e a palavra-passe."));
@@ -48,8 +53,13 @@ internal static class RemoteIis
             StandardInputEncoding = utf8, StandardOutputEncoding = utf8, StandardErrorEncoding = utf8
         };
         start.Environment["PSModulePath"] = Path.Combine(shell, "Modules");
+        const string bootstrap = """
+            [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
+            $source = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String([Console]::ReadLine()))
+            & ([ScriptBlock]::Create($source))
+            """;
         foreach (var argument in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand",
-                     Convert.ToBase64String(Encoding.Unicode.GetBytes(ProbeScript)) })
+                     Convert.ToBase64String(Encoding.Unicode.GetBytes(bootstrap)) })
             start.ArgumentList.Add(argument);
         token.ThrowIfCancellationRequested();
         using var process = Process.Start(start) ?? throw new InvalidOperationException(Lang.T("Não foi possível iniciar o Windows PowerShell."));
@@ -59,11 +69,11 @@ internal static class RemoteIis
             var errors = process.StandardError.ReadToEndAsync(token);
             using (var input = process.StandardInput)
             {
+                var encodedScript = Convert.ToBase64String(utf8.GetBytes(script));
+                await input.WriteLineAsync(encodedScript.AsMemory(), token);
                 await input.WriteLineAsync(endpoint.AbsoluteUri.AsMemory(), token);
                 await input.WriteLineAsync(account.Trim().AsMemory(), token);
-                var operation = change is null ? "null" : JsonSerializer.Serialize(new
-                { Resource = change.Resource.ToString(), change.Name, Action = change.Action.ToString() });
-                await input.WriteLineAsync(operation.AsMemory(), token);
+                await input.WriteLineAsync(request.AsMemory(), token);
                 await input.WriteLineAsync(password.Length.ToString(CultureInfo.InvariantCulture).AsMemory(), token);
                 await WritePassword(input, password, token);
             }
@@ -71,7 +81,7 @@ internal static class RemoteIis
             if (process.ExitCode != 0)
                 throw new InvalidOperationException(string.IsNullOrWhiteSpace(errors.Result)
                     ? Lang.T("A ligação ao IIS remoto falhou.") : errors.Result.Trim());
-            return JsonSerializer.Deserialize<RemoteIisInventory>(output.Result)
+            return JsonSerializer.Deserialize<T>(output.Result)
                 ?? throw new InvalidOperationException(Lang.T("O IIS remoto devolveu uma resposta inválida."));
         }
         catch (OperationCanceledException) when (!cancellation.IsCancellationRequested)
@@ -99,10 +109,9 @@ internal static class RemoteIis
         finally { Array.Clear(buffer); }
     }
 
-    internal const string ProbeScript = """
+    private const string SessionHeader = """
         $ErrorActionPreference = 'Stop'
         $ProgressPreference = 'SilentlyContinue'
-        [Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false)
         [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)
         try {
             $endpoint = [uri][Console]::ReadLine()
@@ -124,6 +133,17 @@ internal static class RemoteIis
                     -SessionOption $options -WarningAction SilentlyContinue -ArgumentList $operation -ScriptBlock {
                     param([string]$operation)
                     $ErrorActionPreference = 'Stop'
+        """;
+
+    private const string SessionFooter = """
+            } finally { $secret.Dispose() }
+        } catch {
+            [Console]::Error.WriteLine($_.Exception.Message)
+            exit 1
+        }
+        """;
+
+    internal const string ProbeScript = SessionHeader + "\n" + """
                     $appcmd = Join-Path $env:SystemRoot 'System32\inetsrv\appcmd.exe'
                     if (!(Test-Path -LiteralPath $appcmd -PathType Leaf)) {
                         return [pscustomobject]@{ Iis = $false; Sites = @(); Pools = @() }
@@ -132,14 +152,20 @@ internal static class RemoteIis
                     if ($operation -ne 'null') {
                         $change = ConvertFrom-Json -InputObject $operation
                         if ($change.Resource -notin 'Site', 'Pool' -or $change.Action -notin 'Start', 'Stop', 'Recycle' -or
-                            ($change.Action -eq 'Recycle' -and $change.Resource -ne 'Pool') -or [string]::IsNullOrWhiteSpace($change.Name)) {
+                            ($change.Action -eq 'Recycle' -and $change.Resource -ne 'Pool') -or
+                            ([string]::IsNullOrWhiteSpace($change.Name) -and ($change.Resource -ne 'Site' -or $null -eq $change.SiteId))) {
                             throw 'Unsupported remote IIS operation.'
                         }
                         Add-Type -Path (Join-Path $env:SystemRoot 'System32\inetsrv\Microsoft.Web.Administration.dll')
                         function Find-RivetResource($manager, $change) {
                             $name = [string]$change.Name
-                            if ($change.Resource -eq 'Site') { return $manager.Sites[$name] }
-                            return $manager.ApplicationPools[$name]
+                            if ($change.Resource -eq 'Site') {
+                                if ($null -ne $change.SiteId) {
+                                    return $manager.get_Sites() | Where-Object { $_.Id -eq $change.SiteId } | Select-Object -First 1
+                                }
+                                return $manager.get_Sites()[$name]
+                            }
+                            return $manager.get_ApplicationPools()[$name]
                         }
                         $manager = [Microsoft.Web.Administration.ServerManager]::new()
                         $oldWorkers = @()
@@ -150,48 +176,48 @@ internal static class RemoteIis
                             $state = [string]$target.State
                             if ($state -notin 'Started', 'Stopped') { throw 'The resource state is changing. Refresh and try again.' }
                             if ($change.Action -eq 'Recycle') {
-                                if ($state -ne 'Started') { throw 'The application pool is stopped.' }
-                                $oldWorkers = @($target.WorkerProcesses | ForEach-Object ProcessId)
-                                $null = $target.Recycle()
+                                if ($state -eq 'Stopped' -and $change.SkipInactive) { $recycle = 'skipped' }
+                                elseif ($state -ne 'Started') { throw 'The application pool is stopped.' }
+                                else {
+                                    $oldWorkers = @($target.WorkerProcesses | ForEach-Object ProcessId)
+                                    $null = $target.Recycle()
+                                }
                             } elseif ($state -ne $desired) {
                                 if ($change.Action -eq 'Start') { $null = $target.Start() }
                                 else { $null = $target.Stop() }
                             }
                         } finally { $manager.Dispose() }
-                        $deadline = [Diagnostics.Stopwatch]::StartNew()
-                        do {
-                            $manager = [Microsoft.Web.Administration.ServerManager]::new()
-                            try {
-                                $target = Find-RivetResource $manager $change
-                                $confirmed = $null -ne $target -and [string]$target.State -eq $desired
-                                if ($confirmed -and $change.Action -eq 'Recycle') {
-                                    $confirmed = $oldWorkers.Count -eq 0 -or @($target.WorkerProcesses | Where-Object {
-                                        $_.State -eq 'Running' -and $_.ProcessId -notin $oldWorkers }).Count -gt 0
-                                    if ($confirmed) { $recycle = if ($oldWorkers.Count -eq 0) { 'idle' } else { 'replaced' } }
-                                }
-                            } finally { $manager.Dispose() }
-                            if (!$confirmed) { Start-Sleep -Milliseconds 180 }
+                        if ($recycle -ne 'skipped') {
+                            $deadline = [Diagnostics.Stopwatch]::StartNew()
+                            do {
+                                $manager = [Microsoft.Web.Administration.ServerManager]::new()
+                                try {
+                                    $target = Find-RivetResource $manager $change
+                                    $confirmed = $null -ne $target -and [string]$target.State -eq $desired
+                                    if ($confirmed -and $change.Action -eq 'Recycle') {
+                                        $confirmed = $oldWorkers.Count -eq 0 -or @($target.WorkerProcesses | Where-Object {
+                                            $_.State -eq 'Running' -and $_.ProcessId -notin $oldWorkers }).Count -gt 0
+                                        if ($confirmed) { $recycle = if ($oldWorkers.Count -eq 0) { 'idle' } else { 'replaced' } }
+                                    }
+                                } finally { $manager.Dispose() }
+                                if (!$confirmed) { Start-Sleep -Milliseconds 180 }
                         } until ($confirmed -or $deadline.Elapsed.TotalSeconds -ge 10)
                         if (!$confirmed) { throw 'IIS did not confirm the requested operation. Refresh to check the current state.' }
+                        }
                     }
                     $siteLines = & $appcmd list site /xml
                     if ($LASTEXITCODE -ne 0) { throw 'IIS could not read sites with this account.' }
                     $poolLines = & $appcmd list apppool /xml
                     if ($LASTEXITCODE -ne 0) { throw 'IIS could not read application pools with this account.' }
                     $sites = @(([xml]($siteLines -join "`n")).appcmd.SITE | Where-Object { $_ } | ForEach-Object {
-                        [pscustomobject]@{ Name = [string]$_.'SITE.NAME'; State = [string]$_.state; Bindings = [string]$_.bindings }
+                        [pscustomobject]@{ Name = [string]$_.'SITE.NAME'; State = [string]$_.state; Bindings = [string]$_.bindings; Id = [long]$_.'SITE.ID' }
                     })
                     $pools = @(([xml]($poolLines -join "`n")).appcmd.APPPOOL | Where-Object { $_ } | ForEach-Object {
                         [pscustomobject]@{ Name = [string]$_.'APPPOOL.NAME'; State = [string]$_.state }
                     })
                     [pscustomobject]@{ Iis = $true; Sites = $sites; Pools = $pools; Recycle = $recycle }
                 }
-                [Console]::WriteLine((@{Iis = $result.Iis; Sites = @($result.Sites | Where-Object { $_ } | Select-Object Name, State, Bindings);
+                [Console]::WriteLine((@{Iis = $result.Iis; Sites = @($result.Sites | Where-Object { $_ } | Select-Object Name, State, Bindings, Id);
                     Pools = @($result.Pools | Where-Object { $_ } | Select-Object Name, State); Recycle = $result.Recycle} | ConvertTo-Json -Depth 4 -Compress))
-            } finally { $secret.Dispose() }
-        } catch {
-            [Console]::Error.WriteLine($_.Exception.Message)
-            exit 1
-        }
-        """;
+        """ + "\n" + SessionFooter;
 }

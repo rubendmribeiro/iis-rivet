@@ -56,27 +56,31 @@ internal sealed record JobInput(string Name, HttpJob Http, JobFrequency Frequenc
 internal sealed record JobInfo(string Name, string Url, string Schedule, bool Enabled,
     bool Running, DateTime? Next, DateTime? Last, int Result, JobInput? Input, long SiteId, string Key);
 
-internal interface IIisService
+internal interface IIisConfiguration
 {
-    IisReadiness Readiness();
-    Task<IisInstallOutcome> InstallIis();
-    IReadOnlyList<SiteInfo> Sites();
-    IReadOnlyList<PoolInfo> Pools();
-    IisLogResult Logs(LogScope scope, CancellationToken cancellation);
     void SaveSite(long? id, SiteInput input);
-    void DeleteSite(long id);
     void SetSiteRunning(long id, bool running);
     void SaveBinding(long id, BindingInfo? previous, BindingInfo? input);
     IReadOnlyList<CertificateInfo> Certificates();
     TlsState CheckTls(BindingInfo binding);
-    void AddPool(string name, bool managed);
-    void RemovePool(string name);
     void SetPoolRunning(string name, bool running);
     RecycleOutcome RecyclePool(string name, bool skipInactive = false);
     IReadOnlyList<VariableInfo> Variables(string name);
     void SaveVariable(string pool, VariableInfo? previous, VariableInfo? input);
     RecycleSettings Recycling(string pool);
     void SaveRecycling(string pool, RecycleSettings settings);
+}
+
+internal interface IIisService : IIisConfiguration
+{
+    IisReadiness Readiness();
+    Task<IisInstallOutcome> InstallIis();
+    IReadOnlyList<SiteInfo> Sites();
+    IReadOnlyList<PoolInfo> Pools();
+    IisLogResult Logs(LogScope scope, CancellationToken cancellation);
+    void DeleteSite(long id);
+    void AddPool(string name, bool managed);
+    void RemovePool(string name);
 }
 
 internal interface IJobService

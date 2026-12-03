@@ -10,7 +10,12 @@ internal sealed class ResourceWindow
 {
     private enum Section { General, Variables, Cron, Sites }
     private readonly MainWindow main;
-    private readonly IIisService iis;
+    private readonly IIisConfiguration iis;
+    private readonly IIisService? local;
+    private readonly Func<long?, RemoteIisDetails>? describe;
+    private readonly Func<Task>? refreshInventory;
+    private RemoteIisDetails? remoteDetails;
+    private long? remoteSiteId;
     private readonly IJobService? scheduler;
     private readonly FormWindow form;
     private readonly long? siteId;
@@ -23,20 +28,35 @@ internal sealed class ResourceWindow
     private string variableQuery = "";
     private int renderVersion;
 
-    private ResourceWindow(MainWindow main, IIisService iis, IJobService? scheduler, SiteInfo? site, PoolInfo? pool)
+    private ResourceWindow(MainWindow main, IIisConfiguration iis, IJobService? scheduler, SiteInfo? site, PoolInfo? pool,
+        RemoteResource? resource = null, string? name = null, string? host = null,
+        Func<long?, RemoteIisDetails>? describe = null, Func<Task>? refreshInventory = null)
     {
         this.main = main;
         this.iis = iis;
+        local = resource is null ? (IIisService)iis : null;
+        this.describe = describe;
+        this.refreshInventory = refreshInventory;
         this.scheduler = scheduler;
         siteId = site?.Id;
         poolKey = pool?.Name;
-        form = new FormWindow(main, site?.Name ?? pool!.Name, cancel: "Fechar",
-            width: site is null ? 520 : 580, drawer: true) { MinHeight = 282 };
+        var hasSite = site is not null || resource == RemoteResource.Site;
+        form = new FormWindow(main, name ?? site?.Name ?? pool!.Name, host, cancel: "Fechar",
+            width: hasSite ? 580 : 520, drawer: true) { MinHeight = 282 };
         if (site is not null)
             removeSiteButton = form.FooterButton("Remover site", "DangerButton", async () => await RemoveSite(site.Id), "trash", leading: true);
-        BuildTabs(site is not null);
+        if (describe is not null)
+            form.FooterButton("Atualizar", null, async button =>
+            {
+                await RefreshFromButton(button);
+            }, "arrow-path", leading: true);
+        BuildTabs(hasSite);
         form.Closed += (_, _) => closed = true;
-        form.Loaded += async (_, _) => await Render();
+        form.Loaded += async (_, _) =>
+        {
+            if (describe is null) await Render();
+            else await Refresh();
+        };
     }
 
     public static Task Site(MainWindow main, IIisService iis, IJobService scheduler, SiteInfo site) =>
@@ -45,29 +65,86 @@ internal sealed class ResourceWindow
     public static Task Pool(MainWindow main, IIisService iis, PoolInfo pool) =>
         new ResourceWindow(main, iis, null, null, pool).Show();
 
+    public static Task Remote(MainWindow main, IIisConfiguration iis, IJobService scheduler, RemoteResource resource,
+        string name, string host, Func<long?, RemoteIisDetails> describe, Func<Task> refreshInventory) =>
+        new ResourceWindow(main, iis, resource == RemoteResource.Site ? scheduler : null, null, null,
+            resource, name, host, describe, refreshInventory).Show();
+
+    private IReadOnlyList<PoolInfo> Pools => describe is null ? main.Pools : remoteDetails?.Pools ?? [];
+    private PoolInfo? FindPool(string name) =>
+        Pools.FirstOrDefault(pool => string.Equals(pool.Name, name, StringComparison.OrdinalIgnoreCase));
+
     private async Task Show()
     {
         form.ShowDialog();
-        if (changedPools.Count != 0) await main.RecycleChangedPools(changedPools);
+        if (changedPools.Count == 0) return;
+        if (describe is null) { await main.RecycleChangedPools(changedPools); return; }
+        foreach (var name in changedPools)
+        {
+            var result = await main.LoadData(() => iis.RecyclePool(name, skipInactive: true));
+            if (result.Error is not null) main.Toast(result.Error, true);
+        }
+        await refreshInventory!();
+    }
+
+    private async Task RefreshFromButton(Button button, bool inventory = true)
+    {
+        if (describe is null) { await main.Reload(button); await Render(); return; }
+        var spin = RefreshSpin.Start(button);
+        button.IsEnabled = false;
+        try { await Refresh(inventory: inventory); }
+        finally
+        {
+            if (spin is not null) await spin.Finish();
+            button.IsEnabled = true;
+        }
+    }
+
+    private async Task Refresh(string? message = null, bool isError = false, bool inventory = true)
+    {
+        if (describe is null)
+        {
+            await main.Reload();
+        }
+        else
+        {
+            var result = await main.LoadData(() => describe(remoteSiteId));
+            if (closed) return;
+            remoteDetails = result.Value;
+            remoteSiteId ??= remoteDetails?.Site?.Id;
+            message ??= result.Error;
+            isError |= result.Error is not null;
+            if (inventory) _ = refreshInventory!();
+        }
+        await Render(message, isError);
     }
 
     private async Task Render(string? message = null, bool isError = false)
     {
         if (closed) return;
         var render = ++renderVersion;
-        var site = siteId is { } id ? main.Site(id) : null;
-        var pool = poolKey is not null ? main.Pool(poolKey) : null;
-        if (site is null && pool is null) { form.Close(); return; }
-        form.Heading.Text = form.Title = site?.Name ?? pool!.Name;
+        var site = describe is not null ? remoteDetails?.Site : siteId is { } id ? main.Site(id) : null;
+        var pool = describe is not null && site is null ? remoteDetails?.Pools.SingleOrDefault() :
+            poolKey is not null ? main.Pool(poolKey) : null;
         form.Body.Children.Clear();
         if (message is not null) Notice(message, isError);
+        if (site is null && pool is null)
+        {
+            if (describe is null) form.Close();
+            return;
+        }
+        form.Heading.Text = form.Title = site?.Name ?? pool!.Name;
         if (active == Section.General)
         {
             if (site is not null) await SiteDetails(site, render);
             else PoolDetails(pool!);
         }
         else if (active == Section.Cron && site is not null)
-            Cron(site);
+        {
+            var jobs = describe is null ? (main.Jobs(site.Id), main.JobsError) :
+                await main.LoadData(() => (IReadOnlyList<JobInfo>)scheduler!.List().Where(job => job.SiteId == site.Id).ToArray());
+            if (!closed && render == renderVersion) Cron(site, jobs.Item1 ?? [], jobs.Item2);
+        }
         else if (active == Section.Sites && pool is not null)
             PoolSites(pool);
         else
@@ -82,7 +159,7 @@ internal sealed class ResourceWindow
 
         void Variables(string name, string? siteName, IReadOnlyList<VariableInfo> entries)
         {
-            var count = main.Pool(name)?.Sites;
+            var count = FindPool(name)?.Sites;
             var title = siteName is null ? T("Variáveis") : name;
             var search = new TextBox { Style = StyleFor("SearchField"), Width = 165, Height = 30,
                 Padding = new Thickness(10, 2, 8, 2), VerticalAlignment = VerticalAlignment.Center, Text = variableQuery,
@@ -162,7 +239,7 @@ internal sealed class ResourceWindow
     {
         AddSection("Configuração", Icon("Editar site", "pencil", async () =>
         {
-            if (Editors.Site(form, iis, site, main.Pools, out _)) { await main.Reload(); await Render(); }
+            if (Editors.Site(form, iis, site, Pools, out _, remote: describe is not null)) await Refresh();
         }));
         var folder = ActionButton(site.Directory, null, "InlineLink", async () =>
         {
@@ -174,7 +251,7 @@ internal sealed class ResourceWindow
         });
         folder.ToolTip = site.Directory;
         if (site.Directory.Length != 0) AutomationProperties.SetName(folder, Format("Abrir pasta física: {0}", site.Directory));
-        AddField("Pasta física", site.Directory, site.Directory.Length == 0 ? null : folder);
+        AddField("Pasta física", site.Directory, site.Directory.Length == 0 || describe is not null ? null : folder);
         AddField("Application pool", site.Pool);
         AddField("Arranque automático", T(site.AutoStart ? "Sim" : "Não"));
         AddSection("Bindings", Icon("Adicionar binding", "plus", async () => await Binding(site, null)), true);
@@ -204,7 +281,7 @@ internal sealed class ResourceWindow
                 if (!site.State.Running() || Confirm("Parar site", Format("Parar «{0}»?", site.Name)))
                     await Change(() => iis.SetSiteRunning(site.Id, !site.State.Running()), button);
             }));
-        if (main.Pool(site.Pool) is { State: ServerState.Running } associatedPool)
+        if (FindPool(site.Pool) is { State: ServerState.Running } associatedPool)
             operations.Children.Add(RecycleButton(associatedPool));
         form.Body.Children.Add(operations);
         if (certificates.Count == 0) return;
@@ -235,7 +312,7 @@ internal sealed class ResourceWindow
             if (main.JobsError is not null) { await Render(main.JobsError, true); return; }
             if (main.Jobs(id).Count > 0) { await Render(T("Remova os crons do site antes de o remover."), true); return; }
             if (Confirm("Remover site", Format("Remover «{0}» do IIS? Os ficheiros e o application pool são mantidos.", site.Name)))
-                await Change(() => iis.DeleteSite(id));
+                await Change(() => local!.DeleteSite(id));
         }
         finally { if (!closed) SetActionsEnabled(true); }
     }
@@ -258,18 +335,21 @@ internal sealed class ResourceWindow
                 if (!pool.State.Running() || Confirm("Parar pool", Format("Parar «{0}»? As aplicações deste pool são afetadas.", pool.Name)))
                     await Change(() => iis.SetPoolRunning(pool.Name, !pool.State.Running()), button);
             }));
-        var remove = Button("Remover pool", "trash", async () =>
+        if (local is not null)
         {
-            if (Confirm("Remover pool", Format("Remover «{0}»?", pool.Name)))
-                await Change(() => iis.RemovePool(pool.Name));
-        }, "DangerButton");
-        remove.IsEnabled = pool.Sites == 0;
-        if (!remove.IsEnabled)
-        {
-            remove.ToolTip = T("Este pool tem sites associados.");
-            ToolTipService.SetShowOnDisabled(remove, true);
+            var remove = Button("Remover pool", "trash", async () =>
+            {
+                if (Confirm("Remover pool", Format("Remover «{0}»?", pool.Name)))
+                    await Change(() => local.RemovePool(pool.Name));
+            }, "DangerButton");
+            remove.IsEnabled = pool.Sites == 0;
+            if (!remove.IsEnabled)
+            {
+                remove.ToolTip = T("Este pool tem sites associados.");
+                ToolTipService.SetShowOnDisabled(remove, true);
+            }
+            operations.Children.Add(remove);
         }
-        operations.Children.Add(remove);
         form.Body.Children.Add(operations);
     }
 
@@ -301,20 +381,21 @@ internal sealed class ResourceWindow
                 : T("O IIS confirmou um novo processo."));
     });
 
-    private void Cron(SiteInfo site)
+    private void Cron(SiteInfo site, IReadOnlyList<JobInfo> jobs, string? error)
     {
         var toolbar = new StackPanel { Orientation = Orientation.Horizontal };
         toolbar.Children.Add(IconButton(T("Atualizar"), "arrow-path", async button =>
-        { await main.Reload(button); await Render(); }));
+        {
+            await RefreshFromButton(button, inventory: false);
+        }));
         var add = Icon("Novo cron", "plus", async () =>
         {
-            if (Editors.HttpJob(form, scheduler!, site, null)) { await main.Reload(); await Render(); }
+            if (Editors.HttpJob(form, scheduler!, site, null)) await Refresh(inventory: false);
         });
-        add.IsEnabled = main.JobsError is null;
+        add.IsEnabled = error is null;
         toolbar.Children.Add(add);
         AddSection("Pedidos HTTP", toolbar);
-        if (main.JobsError is not null) { Notice(main.JobsError, true); return; }
-        var jobs = main.Jobs(site.Id);
+        if (error is not null) { Notice(error, true); return; }
         if (jobs.Count == 0) Notice(T("Sem crons neste site."));
         foreach (var job in jobs)
         {
@@ -327,7 +408,7 @@ internal sealed class ResourceWindow
                 await Change(() => scheduler!.Execute(job.Key, job.Enabled ? JobOperation.Disable : JobOperation.Enable))));
             var edit = Icon("Editar cron", "pencil", async () =>
             {
-                if (Editors.HttpJob(form, scheduler!, site, job)) { await main.Reload(); await Render(); }
+                if (Editors.HttpJob(form, scheduler!, site, job)) await Refresh(inventory: false);
             });
             edit.IsEnabled = job.Input is not null;
             controls.Children.Add(edit);
@@ -349,7 +430,7 @@ internal sealed class ResourceWindow
     }
 
     private async Task Binding(SiteInfo site, BindingInfo? binding) =>
-        await Load(iis.Certificates, list => Editors.Binding(form, iis, site, binding, list));
+        await Load(iis.Certificates, list => Editors.Binding(form, iis, site, binding, list, remote: describe is not null));
 
     private async Task Load<T>(Func<T> read, Func<T, bool> show)
     {
@@ -358,7 +439,7 @@ internal sealed class ResourceWindow
         if (closed) return;
         SetActionsEnabled(true);
         if (result.Error is not null) { await Render(result.Error, true); return; }
-        if (show(result.Value!)) { await main.Reload(); await Render(); }
+        if (show(result.Value!)) await Refresh();
     }
 
     private Task Change(Action action, Button? progress = null) => Change(() => { action(); return null; }, progress);
@@ -370,10 +451,14 @@ internal sealed class ResourceWindow
         var operation = main.LoadData(action);
         if (progress is not null) await Task.WhenAll(operation, Task.Delay(320));
         var result = await operation;
-        await main.Reload();
-        if (closed) return;
+        if (closed)
+        {
+            if (describe is null) await main.Reload();
+            else await refreshInventory!();
+            return;
+        }
         SetActionsEnabled(true);
-        await Render(result.Error ?? result.Value, result.Error is not null);
+        await Refresh(result.Error ?? result.Value, result.Error is not null);
     }
 
     private void SetActionsEnabled(bool enabled)

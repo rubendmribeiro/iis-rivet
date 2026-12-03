@@ -38,6 +38,21 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
     };
     private long nextId = 5;
 
+    internal static DemoService RemoteExample()
+    {
+        var demo = new DemoService();
+        demo.sites.Clear();
+        demo.pools.Clear();
+        demo.variables.Clear();
+        demo.recycling.Clear();
+        demo.jobs.Clear();
+        demo.sites.Add(new SiteInfo(17, "Sample site", "Sample pool", @"C:inetpubsample", true, ServerState.Running,
+            [new("http", "*", 80, "sample.example.test")]));
+        demo.pools.Add(new PoolInfo("Sample pool", "", ServerState.Running, []));
+        demo.variables["Sample pool"] = [new("ASPNETCORE_ENVIRONMENT", "Production")];
+        return demo;
+    }
+
     public IisReadiness Readiness() => new(iisInstalled, iisInstalled, false);
 
     public async Task<IisInstallOutcome> InstallIis()

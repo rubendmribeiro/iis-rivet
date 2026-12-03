@@ -10,13 +10,14 @@ internal static class Editors
 {
     private sealed record Choice<T>(T Value, string Label);
 
-    public static bool Site(Window owner, IIisService iis, SiteInfo? site, IReadOnlyList<PoolInfo> pools, out string name)
+    public static bool Site(Window owner, IIisConfiguration iis, SiteInfo? site, IReadOnlyList<PoolInfo> pools, out string name,
+        bool remote = false)
     {
         var creating = site is null;
         var form = new FormWindow(owner, creating ? "Novo site" : "Editar site",
             creating ? null : "Altere a aplicação raiz deste site.", width: 440, drawer: true);
         var siteName = form.TextField("Nome do site", site?.Name ?? "");
-        var directory = BrowseFolder(form, "Pasta física", site?.Directory ?? "");
+        var directory = remote ? form.TextField("Pasta física", site?.Directory ?? "") : BrowseFolder(form, "Pasta física", site?.Directory ?? "");
         var options = pools.Select(pool => new Choice<string>(pool.Name, pool.Name)).ToList();
         if (creating) options.Insert(0, new Choice<string>("", Lang.T("Criar pool dedicado com o nome do site")));
         else if (!options.Any(option => option.Value == site!.Pool))
@@ -32,7 +33,8 @@ internal static class Editors
         {
             var choice = (Choice<string>?)poolChoice.SelectedItem ?? throw new InvalidOperationException("Selecione um application pool.");
             var binding = creating ? Rules.Binding("http", address!.Text, port!.Text, host!.Text) : null;
-            var input = new SiteInput(Rules.Name(siteName.Text), Rules.DirectoryPath(directory.Text), choice.Value,
+            var path = remote ? directory.Text.Trim().Trim('"') : Rules.DirectoryPath(directory.Text);
+            var input = new SiteInput(Rules.Name(siteName.Text), path, choice.Value,
                 autoStart.IsChecked == true, binding);
             savedName = input.Name;
             return () => iis.SaveSite(site?.Id, input);
@@ -59,8 +61,8 @@ internal static class Editors
         return saved;
     }
 
-    public static bool Binding(Window owner, IIisService iis, SiteInfo site, BindingInfo? previous,
-        IReadOnlyList<CertificateInfo> certificates)
+    public static bool Binding(Window owner, IIisConfiguration iis, SiteInfo site, BindingInfo? previous,
+        IReadOnlyList<CertificateInfo> certificates, bool remote = false)
     {
         var form = new FormWindow(owner, previous is null ? "Adicionar binding" : "Editar binding", site.Name);
         var protocol = form.Choice("Protocolo", new[] { "HTTP", "HTTPS" }, previous?.Protocol == "https" ? 1 : 0);
@@ -76,7 +78,7 @@ internal static class Editors
             selection.Insert(0, current);
             certificateIndex = 0;
         }
-        var certificate = form.Choice("Certificado do computador local", selection, certificateIndex, "Label");
+        var certificate = form.Choice(remote ? "Certificado do servidor remoto" : "Certificado do computador local", selection, certificateIndex, "Label");
         var certificateGroup = (FrameworkElement)certificate.Parent;
         var sni = form.Check("Usar SNI (Server Name Indication)", previous?.SslFlags == 1);
         var noCertificates = MainWindow.Txt(Lang.T("Nenhum certificado com chave privada disponível nos repositórios Personal ou Web Hosting."), 12, "Alert");
@@ -110,7 +112,7 @@ internal static class Editors
         return form.ShowDialog() == true;
     }
 
-    public static bool Variable(Window owner, IIisService iis, string pool, VariableInfo? previous)
+    public static bool Variable(Window owner, IIisConfiguration iis, string pool, VariableInfo? previous)
     {
         var changed = false;
         var editor = new FormWindow(owner, previous is null ? "Nova variável" : "Editar variável", pool);
@@ -154,7 +156,7 @@ internal static class Editors
         }
     }
 
-    public static bool Recycling(Window owner, IIisService iis, PoolInfo pool, RecycleSettings current)
+    public static bool Recycling(Window owner, IIisConfiguration iis, PoolInfo pool, RecycleSettings current)
     {
         var form = new FormWindow(owner, "Reciclagem automática", pool.Name, width: 470, drawer: true);
         var originalMinutes = current.Interval.TotalMinutes.ToString("0.########", CultureInfo.InvariantCulture);

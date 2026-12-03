@@ -140,6 +140,9 @@ internal static class Lang
         Porta|Puerto|Port|Port|Porta
         Hostname (obrigatório com SNI)|Nombre de host (obligatorio con SNI)|Nom d’hôte (requis avec SNI)|Hostname (bei SNI erforderlich)|Nome host (obbligatorio con SNI)
         Certificado do computador local|Certificado del equipo local|Certificat de l’ordinateur local|Zertifikat des lokalen Computers|Certificato del computer locale
+        Certificado do servidor remoto|Certificado del servidor remoto|Certificat du serveur distant|Zertifikat des Remoteservers|Certificato del server remoto
+        Computador local|Equipo local|Ordinateur local|Lokaler Computer|Computer locale
+        Servidor|Servidor|Serveur|Server|Server
         Usar SNI (Server Name Indication)|Usar SNI (Server Name Indication)|Utiliser SNI (Server Name Indication)|SNI (Server Name Indication) verwenden|Usa SNI (Server Name Indication)
         Remover binding|Eliminar enlace|Supprimer la liaison|Bindung entfernen|Rimuovi associazione
         Guardar binding|Guardar enlace|Enregistrer la liaison|Bindung speichern|Salva associazione
@@ -391,6 +394,9 @@ internal static class Lang
         Porta|Port
         Hostname (obrigatório com SNI)|Hostname (required with SNI)
         Certificado do computador local|Local machine certificate
+        Certificado do servidor remoto|Remote server certificate
+        Computador local|Local computer
+        Servidor|Server
         Usar SNI (Server Name Indication)|Use SNI (Server Name Indication)
         Nenhum certificado com chave privada disponível nos repositórios Personal ou Web Hosting.|No certificate with a private key was found in the Personal or Web Hosting stores.
         Remover binding|Remove binding

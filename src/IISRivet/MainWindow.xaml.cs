@@ -80,9 +80,9 @@ public partial class MainWindow : Window
         };
     }
 
-    private Task RefreshDashboard(Button? trigger) => Task.WhenAll(Refresh(trigger), RefreshRemoteIis());
+    private Task RefreshDashboard(Button? trigger) => Refresh(trigger, refreshRemote: true);
 
-    private async Task Refresh(Button? trigger = null)
+    private async Task Refresh(Button? trigger = null, bool refreshRemote = false)
     {
         if (loading || installingIis) return;
         loading = true;
@@ -90,6 +90,7 @@ public partial class MainWindow : Window
         if (trigger is not null) trigger.IsEnabled = false;
         PageButtons.IsEnabled = false;
         Table.IsEnabled = false;
+        var remote = refreshRemote ? RefreshRemoteIis() : Task.CompletedTask;
         try
         {
             var detected = await Read(iis.Readiness);
@@ -112,6 +113,7 @@ public partial class MainWindow : Window
         }
         finally
         {
+            await remote;
             if (spin is not null) await spin.Finish();
             if (trigger is not null) trigger.IsEnabled = true;
             loading = false;
@@ -179,7 +181,7 @@ public partial class MainWindow : Window
             Page.Sites => T("Sites"), Page.Pools => T("Application Pools"), Page.Logs => T("Logs"), _ => T("Definições")
         };
         var settings = page == Page.Settings;
-        var setup = !settings && iisReadiness?.Ready == false && (remoteProfile is null || page == Page.Logs);
+        var setup = !settings && iisReadiness?.Ready == false && remoteProfile is null;
         var logs = !setup && page == Page.Logs;
         SetupBrand.Visibility = IisSetup.Visibility = setup ? Visibility.Visible : Visibility.Collapsed;
         Sidebar.Visibility = PageContent.Visibility = setup ? Visibility.Collapsed : Visibility.Visible;

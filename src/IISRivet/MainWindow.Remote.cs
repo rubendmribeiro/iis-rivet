@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.Net;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -13,7 +16,7 @@ public partial class MainWindow
     private Guid? remoteRequest;
     private bool remoteVerified;
     private string? remoteError;
-    private event Action? RemoteReadFinished;
+    private DemoService? remoteDemo;
 
     private void RestoreRemoteIis()
     {
@@ -83,10 +86,10 @@ public partial class MainWindow
                 button.IsEnabled = form.Body.IsEnabled = forget.IsEnabled = false;
                 status.Foreground = Brush("Muted");
                 status.Text = T("A ligar ao IIS remoto…");
-                var result = demo ? new RemoteIisInventory(true, [new("Sample site", "Started", "http/*:80:sample.example.test")],
-                    [new("Sample pool", "Started")]) : await RemoteIis.Read(endpoint, user, secret, token);
+                var result = demo ? DemoInventory(remoteDemo = DemoService.RemoteExample()) :
+                    await RemoteIis.Read(endpoint, user, secret, token);
                 if (token.IsCancellationRequested) return;
-                if (!result.Iis) throw new InvalidOperationException(T("Ligação autenticada. Ferramentas de gestão do IIS em falta."));
+                if (!result.Iis) throw new InvalidOperationException(T("Ferramentas de gestão do IIS em falta"));
                 var profile = RemoteIisProfile.Create(endpoint, user, secret, result);
                 remoteStore?.Save(profile);
                 remoteProfile = profile;
@@ -105,21 +108,21 @@ public partial class MainWindow
         }
     }
 
-    private async Task<string?> RefreshRemoteIis(RemoteIisChange? change = null)
+    private async Task RefreshRemoteIis(RemoteIisChange? change = null)
     {
         var profile = remoteProfile;
-        if (profile is null || remoteRequest == profile.Id || (change is not null && !remoteVerified)) return null;
+        if (profile is null || remoteRequest == profile.Id || (change is not null && !remoteVerified)) return;
         var token = remoteLifetime.Token;
         remoteRequest = profile.Id;
-        RenderRows();
         try
         {
             if (remoteStore is not null && remoteStore.Load()?.Id != profile.Id)
                 throw new InvalidOperationException(T("A ligação guardada foi alterada noutra instância."));
             using var password = profile.OpenPassword();
-            var result = demo ? Simulate(profile.Inventory, change) : await RemoteIis.Read(profile.Endpoint, profile.Account, password, token, change);
-            if (token.IsCancellationRequested || remoteProfile?.Id != profile.Id) return null;
-            if (!result.Iis) throw new InvalidOperationException(T("Ligação autenticada. Ferramentas de gestão do IIS em falta."));
+            var result = demo ? RefreshDemo(profile.Inventory, change)
+                : await RemoteIis.Read(profile.Endpoint, profile.Account, password, token, change);
+            if (token.IsCancellationRequested || remoteProfile?.Id != profile.Id) return;
+            if (!result.Iis) throw new InvalidOperationException(T("Ferramentas de gestão do IIS em falta"));
             var updated = profile with { Inventory = result with { Recycle = null } };
             remoteProfile = updated;
             remoteVerified = true;
@@ -129,12 +132,6 @@ public partial class MainWindow
                 try { remoteStore?.Save(updated, onlyIfCurrent: true); }
                 catch (Exception error) { Toast(ErrorText(error), true); }
             }
-            return result.Recycle switch
-            {
-                "idle" => T("O pool estava ativo, sem processos para substituir."),
-                "replaced" => T("O IIS confirmou um novo processo."),
-                _ => null
-            };
         }
         catch (Exception error) when (!token.IsCancellationRequested)
         {
@@ -143,16 +140,18 @@ public partial class MainWindow
                 remoteVerified = false;
                 remoteError = error is CryptographicException ? T("Volte a guardar as credenciais do IIS remoto.") : ErrorText(error);
             }
-            return null;
         }
-        catch (Exception) when (token.IsCancellationRequested) { return null; }
+        catch (Exception) when (token.IsCancellationRequested) { }
         finally
         {
             if (remoteRequest == profile.Id) remoteRequest = null;
             if (!token.IsCancellationRequested && remoteProfile?.Id == profile.Id)
             {
-                RenderRows();
-                RemoteReadFinished?.Invoke();
+                if (!loading)
+                {
+                    if (page == Page.Logs && logServer == profile.Id) RenderPage();
+                    else RenderRows();
+                }
             }
         }
     }
@@ -166,20 +165,31 @@ public partial class MainWindow
         var items = (isSite ? profile.Inventory.Sites : profile.Inventory.Pools)
             .Where(item => Matches(query, item.Name, item.Bindings ?? "", host)).ToArray();
         if (items.Length == 0 && query.Length != 0 && !Matches(query, host)) return;
-        var busy = remoteRequest == profile.Id;
-        var connectionStatus = busy ? T("A atualizar o estado IIS…") : remoteVerified ? T("Ligação autenticada.") : T("IIS remoto indisponível");
         var heading = new DockPanel { Margin = new Thickness(13, 8, 13, 6), LastChildFill = true, ToolTip = remoteError };
-        var connection = Txt(connectionStatus, 11, "Muted");
-        DockPanel.SetDock(connection, Dock.Right);
-        heading.Children.Add(connection);
+        if (remoteError is not null)
+        {
+            var connection = Txt(T("IIS remoto indisponível"), 11, "Danger");
+            DockPanel.SetDock(connection, Dock.Right);
+            heading.Children.Add(connection);
+        }
         heading.Children.Add(Txt($"{T("IIS remoto")} · {host}", 11, "Muted", true));
         TableRows.Children.Add(heading);
         foreach (var item in items.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
         {
             var state = remoteVerified ? RemoteState(item.State) : ServerState.Unknown;
-            AddResourceRow(item.Name, isSite ? item.Bindings ?? "–" : null, state, isSite ? "globe-alt" : "server-stack",
-                () => ShowRemoteResource(profile.Id, resource, item.Name), null,
-                displayedState: !remoteVerified ? T("Por confirmar") : null);
+            var url = isSite ? RemoteBrowserUrl(item.Bindings, host) : null;
+            AddResourceRow(item.Name, isSite ? url?.GetLeftPart(UriPartial.Authority) ?? item.Bindings ?? "–" : null,
+                state, isSite ? "globe-alt" : "server-stack", () => ShowRemoteResource(profile.Id, resource, item.Name),
+                remoteVerified ? async button =>
+                {
+                    if (remoteRequest == profile.Id || profile.Id != remoteProfile?.Id) return;
+                    if (state.Running() && !FormWindow.Confirm(this, "Parar recurso remoto",
+                        Format("Aplicar a operação a «{0}» em {1}?", item.Name, host))) return;
+                    StartProgress(button);
+                    await RefreshRemoteIis(new(resource, item.Name, state.Running() ? RemoteAction.Stop : RemoteAction.Start, SiteId: isSite ? item.Id : null));
+                    if (remoteError is not null) Toast(remoteError, true);
+                } : null,
+                url, displayedState: !remoteVerified ? T("Por confirmar") : null);
         }
         if (items.Length == 0)
         {
@@ -190,63 +200,48 @@ public partial class MainWindow
         }
     }
 
-    private void ShowRemoteResource(Guid profileId, RemoteResource resource, string name)
+    private static Uri? RemoteBrowserUrl(string? bindings, string endpoint)
+    {
+        foreach (var binding in (bindings ?? "").Split(',').OrderByDescending(binding => binding.StartsWith("https/", StringComparison.OrdinalIgnoreCase)))
+        {
+            var parts = Regex.Match(binding, @"^(https?)/(.*):(\d+):([^:]*)$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
+            if (!parts.Success || !int.TryParse(parts.Groups[3].Value, CultureInfo.InvariantCulture, out var port) || port is < 1 or > 65535)
+                continue;
+            var host = parts.Groups[4].Value;
+            if (host.Length == 0)
+            {
+                var address = parts.Groups[2].Value;
+                host = address is "*" or "0.0.0.0" or "::" or "[::]" or "" ? endpoint : address;
+            }
+            if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase) || host.Contains('*') ||
+                (IPAddress.TryParse(host.Trim('[', ']'), out var ip) && IPAddress.IsLoopback(ip)) ||
+                Uri.CheckHostName(host) == UriHostNameType.Unknown) continue;
+            return new UriBuilder(parts.Groups[1].Value, host, port).Uri;
+        }
+        return null;
+    }
+
+    private async void ShowRemoteResource(Guid profileId, RemoteResource resource, string name)
     {
         if (remoteProfile is not { } profile || profile.Id != profileId) return;
-        var form = new FormWindow(this, name, profile.Endpoint.Host, cancel: "Fechar", width: 510, drawer: true);
-        var closed = false;
-        string? operationMessage = null;
-        Button refresh = null!;
-        refresh = form.FooterButton("Atualizar", null, async _ => await Update(null), "arrow-path", leading: true);
-        form.Closed += (_, _) => closed = true;
-        void OnReadFinished() { if (!closed) Render(); }
-        RemoteReadFinished += OnReadFinished;
-        try { Render(); form.ShowDialog(); }
-        finally { RemoteReadFinished -= OnReadFinished; }
-
-        async Task Update(RemoteIisChange? change)
+        try
         {
-            if (remoteRequest == profileId || remoteProfile?.Id != profileId) return;
-            form.Body.IsEnabled = refresh.IsEnabled = false;
-            operationMessage = await RefreshRemoteIis(change);
-            if (!closed) { form.Body.IsEnabled = true; Render(); }
-        }
-
-        void Render()
-        {
-            var current = remoteProfile;
-            form.Body.Children.Clear();
-            refresh.IsEnabled = remoteRequest != profileId && current?.Id == profileId;
-            if (current?.Id != profileId) return;
-            var items = resource == RemoteResource.Site ? current.Inventory.Sites : current.Inventory.Pools;
-            var item = items.FirstOrDefault(candidate => candidate.Name == name);
-            if (item is null) { form.Body.Children.Add(Txt(T("Este recurso já não existe no servidor."), 12, "Muted")); return; }
-            var state = RemoteState(item.State);
-            form.Body.Children.Add(Txt(T(remoteVerified ? state.Label() : "Por confirmar"), 13, "Text", true));
-            if (!string.IsNullOrWhiteSpace(item.Bindings)) form.Body.Children.Add(Txt(item.Bindings, 12, "Muted"));
-            if (remoteError is not null) form.Body.Children.Add(Txt(remoteError, 12, "Danger"));
-            if (operationMessage is not null) form.Body.Children.Add(Txt(operationMessage, 12, "Muted"));
-            if (!remoteVerified || remoteRequest == profileId || state is not (ServerState.Running or ServerState.Stopped)) return;
-            var actions = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
-            Add(state.Running() ? RemoteAction.Stop : RemoteAction.Start, state.Running() ? "Desligar" : "Ligar", "power",
-                state.Running() ? "Parar recurso remoto" : null);
-            if (state.Running() && resource == RemoteResource.Pool) Add(RemoteAction.Recycle, "Reciclar", "arrow-path", "Reciclar application pool");
-            form.Body.Children.Add(actions);
-
-            void Add(RemoteAction operation, string label, string icon, string? confirm)
+            if (demo)
             {
-                var button = ActionButton(T(label), icon, null, async clicked =>
-                {
-                    if (confirm is null || FormWindow.Confirm(form, confirm, Format("Aplicar a operação a «{0}» em {1}?", name, profile.Endpoint.Host)))
-                    {
-                        StartProgress(clicked);
-                        await Update(new(resource, name, operation));
-                    }
-                });
-                button.Margin = new Thickness(0, 0, 5, 0);
-                actions.Children.Add(button);
+                var sample = remoteDemo ?? DemoService.RemoteExample();
+                await ResourceWindow.Remote(this, sample, sample, resource, name, profile.Endpoint.Host,
+                    id => remoteDemo is null ? throw new InvalidOperationException(remoteError ?? T("IIS remoto indisponível"))
+                        : resource == RemoteResource.Site
+                            ? new(sample.Sites().Single(site => id is null ? site.Name == name : site.Id == id), sample.Pools().ToArray())
+                            : new(null, [sample.Pools().Single(pool => pool.Name == name)]),
+                    () => RefreshRemoteIis());
+                return;
             }
+            var service = new RemoteIisService(profile, remoteLifetime.Token);
+            await ResourceWindow.Remote(this, service, new RemoteJobService(service), resource, name, service.Host,
+                id => service.Describe(resource, name, id), () => RefreshRemoteIis());
         }
+        catch (Exception error) { Toast(ErrorText(error), true); }
     }
 
     private static ServerState RemoteState(string state) => state switch
@@ -255,13 +250,23 @@ public partial class MainWindow
         "Stopping" => ServerState.Stopping, _ => ServerState.Unknown
     };
 
-    private static RemoteIisInventory Simulate(RemoteIisInventory result, RemoteIisChange? change)
+    private RemoteIisInventory RefreshDemo(RemoteIisInventory inventory, RemoteIisChange? change)
     {
-        if (change is null) return result with { Recycle = null };
-        if (change.Action == RemoteAction.Recycle) return result with { Recycle = "replaced" };
-        var state = change.Action == RemoteAction.Start ? "Started" : "Stopped";
-        RemoteIisItem[] Update(RemoteIisItem[] items) => items.Select(item => item.Name == change.Name ? item with { State = state } : item).ToArray();
-        return change.Resource == RemoteResource.Site ? result with { Sites = Update(result.Sites), Recycle = null }
-            : result with { Pools = Update(result.Pools), Recycle = null };
+        if (remoteDemo is not { } sample) return inventory;
+        if (change?.Resource == RemoteResource.Site)
+        {
+            var site = sample.Sites().Single(item => item.Id == change.SiteId || item.Name == change.Name);
+            sample.SetSiteRunning(site.Id, change.Action == RemoteAction.Start);
+        }
+        else if (change is not null) sample.SetPoolRunning(change.Name, change.Action == RemoteAction.Start);
+        return DemoInventory(sample);
+    }
+
+    private static RemoteIisInventory DemoInventory(DemoService sample)
+    {
+        static string State(ServerState state) => state.Running() ? "Started" : "Stopped";
+        return new RemoteIisInventory(true, sample.Sites().Select(site => new RemoteIisItem(site.Name, State(site.State),
+            string.Join(",", site.Bindings.Select(binding => binding.Protocol + "/" + binding.Information)), site.Id)).ToArray(),
+            sample.Pools().Select(pool => new RemoteIisItem(pool.Name, State(pool.State))).ToArray());
     }
 }

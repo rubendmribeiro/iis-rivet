@@ -23,6 +23,7 @@ public partial class MainWindow
     private sealed record ConsoleRow(IisLogEntry Entry, string Time, string Summary, Brush Ink);
     private LogScope logScope = new();
     private LogSource? logSource;
+    private Guid? logServer;
     private IisLogResult? logResult;
     private CancellationTokenSource? logRead;
     private ListBox? logList;
@@ -46,10 +47,17 @@ public partial class MainWindow
         PageButtons.Children.Add(refresh);
 
         LogFilters.Children.Clear();
-        var siteChoices = sites.DistinctBy(site => site.Id).Select(site => new LogChoice<long?>(site.Id, site.Name)).ToList();
+        if (iisReadiness?.Ready == false) logServer = remoteProfile?.Id;
+        var selectedProfile = remoteProfile?.Id == logServer ? remoteProfile : null;
+        if (selectedProfile is null) logServer = null;
+        var siteChoices = selectedProfile is null
+            ? sites.DistinctBy(site => site.Id).Select(site => new LogChoice<long?>(site.Id, site.Name)).ToList()
+            : selectedProfile.Inventory.Sites.Where(site => site.Id is > 0).DistinctBy(site => site.Id)
+                .Select(site => new LogChoice<long?>(site.Id, site.Name)).ToList();
         siteChoices.Insert(0, new(null, T("Todos os sites")));
         var siteFilter = LogFilter(siteChoices, logScope.SiteId, T("Filtrar por site"), 137);
-        var poolChoices = pools.Select(pool => new LogChoice<string?>(pool.Name, pool.Name)).ToList();
+        var poolNames = selectedProfile is null ? pools.Select(pool => pool.Name) : selectedProfile.Inventory.Pools.Select(pool => pool.Name);
+        var poolChoices = poolNames.Select(name => new LogChoice<string?>(name, name)).ToList();
         poolChoices.Insert(0, new(null, T("Todos os pools")));
         var poolFilter = LogFilter(poolChoices, logScope.Pool, T("Filtrar por pool"), 137);
         LogFilters.Children.Add(siteFilter);
@@ -103,6 +111,23 @@ public partial class MainWindow
         };
         DockPanel.SetDock(problems, Dock.Right);
         header.Children.Add(problems);
+        if (remoteProfile is { } profile)
+        {
+            var server = LogFilter<Guid?>([new(null, T("Computador local")), new(profile.Id, profile.Endpoint.Host)],
+                logServer, T("Servidor"), 150);
+            server.VerticalAlignment = VerticalAlignment.Center;
+            server.IsEnabled = iisReadiness?.Ready != false;
+            server.SelectionChanged += (_, _) =>
+            {
+                if (server.SelectedItem is not LogChoice<Guid?> choice || logServer == choice.Value) return;
+                logServer = choice.Value;
+                logScope = new LogScope(ProblemsOnly: logScope.ProblemsOnly);
+                LeaveLogsPage();
+                RenderPage();
+            };
+            DockPanel.SetDock(server, Dock.Right);
+            header.Children.Add(server);
+        }
 
         logNotice = ConsoleText("");
         logNotice.Foreground = LogAmber;
@@ -156,7 +181,13 @@ public partial class MainWindow
         if (trigger is not null) trigger.IsEnabled = false;
         var scope = logScope;
         IisLogResult? result = null;
-        try { result = await Task.Run(() => iis.Logs(scope, request.Token), request.Token); }
+        var profile = remoteProfile?.Id == logServer ? remoteProfile : null;
+        try
+        {
+            result = await Task.Run(() => profile is null ? iis.Logs(scope, request.Token) :
+                demo ? remoteDemo?.Logs(scope, request.Token) ?? new IisLogResult([], [remoteError ?? T("IIS remoto indisponível")]) :
+                new RemoteIisService(profile, request.Token).Logs(scope), request.Token);
+        }
         catch (OperationCanceledException) when (request.IsCancellationRequested) { }
         catch (Exception error) { result = new([], [ErrorText(error)]); }
         finally
