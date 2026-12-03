@@ -114,6 +114,7 @@ public partial class MainWindow
         if (profile is null || remoteRequest == profile.Id || (change is not null && !remoteVerified)) return;
         var token = remoteLifetime.Token;
         remoteRequest = profile.Id;
+        var inventoryChanged = false;
         try
         {
             if (remoteStore is not null && remoteStore.Load()?.Id != profile.Id)
@@ -127,7 +128,8 @@ public partial class MainWindow
             remoteProfile = updated;
             remoteVerified = true;
             remoteError = null;
-            if (!profile.Inventory.Sites.SequenceEqual(result.Sites) || !profile.Inventory.Pools.SequenceEqual(result.Pools))
+            inventoryChanged = !profile.Inventory.Sites.SequenceEqual(result.Sites) || !profile.Inventory.Pools.SequenceEqual(result.Pools);
+            if (inventoryChanged)
             {
                 try { remoteStore?.Save(updated, onlyIfCurrent: true); }
                 catch (Exception error) { Toast(ErrorText(error), true); }
@@ -149,7 +151,10 @@ public partial class MainWindow
             {
                 if (!loading)
                 {
-                    if (page == Page.Logs && logServer == profile.Id) RenderPage();
+                    if (page == Page.Logs)
+                    {
+                        if (inventoryChanged && RenderLogFilters()) _ = RefreshLogs();
+                    }
                     else RenderRows();
                 }
             }
@@ -172,7 +177,12 @@ public partial class MainWindow
             DockPanel.SetDock(connection, Dock.Right);
             heading.Children.Add(connection);
         }
-        heading.Children.Add(Txt($"{T("IIS remoto")} · {host}", 11, "Muted", true));
+        var server = new StackPanel { Orientation = Orientation.Horizontal, ToolTip = T("IIS remoto") };
+        server.Children.Add(new Hero { NameOfIcon = "computer-desktop", Ink = Brush("Muted"),
+            Width = 13, Height = 13, Margin = new Thickness(0, 0, 6, 0) });
+        server.Children.Add(Txt(host, 11, "Muted", true));
+        AutomationProperties.SetName(server, $"{T("IIS remoto")}: {host}");
+        heading.Children.Add(server);
         TableRows.Children.Add(heading);
         foreach (var item in items.OrderBy(item => item.Name, StringComparer.CurrentCultureIgnoreCase))
         {
@@ -221,6 +231,30 @@ public partial class MainWindow
         return null;
     }
 
+    internal IReadOnlyList<VariableDestination> VariableDestinations(Guid? sourceDevice, string? sourceSite, string sourcePool)
+    {
+        var destinations = new List<VariableDestination>();
+        if (iisReadiness?.Ready != false)
+        {
+            destinations.AddRange(sites.Where(site => site.Pool.Length > 0 && (sourceDevice is not null ||
+                !string.Equals(site.Pool, sourcePool, StringComparison.OrdinalIgnoreCase)))
+                .Select(site => new VariableDestination(null, Environment.MachineName, site.Id, site.Name, iis)));
+        }
+        if (remoteProfile is { } profile)
+        {
+            IIisConfiguration? service = demo ? remoteDemo : new RemoteIisService(profile, remoteLifetime.Token);
+            if (service is not null)
+            {
+                destinations.AddRange(profile.Inventory.Sites.Where(site => profile.Id != sourceDevice ||
+                    !string.Equals(site.Name, sourceSite, StringComparison.OrdinalIgnoreCase))
+                    .Select(site => new VariableDestination(profile.Id, profile.Endpoint.Host,
+                        site.Id is > 0 ? site.Id : null, site.Name, service)));
+            }
+        }
+        return destinations.OrderBy(destination => destination.DeviceId is not null)
+            .ThenBy(destination => destination.Site, StringComparer.CurrentCultureIgnoreCase).ToArray();
+    }
+
     private async void ShowRemoteResource(Guid profileId, RemoteResource resource, string name)
     {
         if (remoteProfile is not { } profile || profile.Id != profileId) return;
@@ -234,12 +268,12 @@ public partial class MainWindow
                         : resource == RemoteResource.Site
                             ? new(sample.Sites().Single(site => id is null ? site.Name == name : site.Id == id), sample.Pools().ToArray())
                             : new(null, [sample.Pools().Single(pool => pool.Name == name)]),
-                    () => RefreshRemoteIis());
+                    () => RefreshRemoteIis(), profile.Id);
                 return;
             }
             var service = new RemoteIisService(profile, remoteLifetime.Token);
             await ResourceWindow.Remote(this, service, new RemoteJobService(service), resource, name, service.Host,
-                id => service.Describe(resource, name, id), () => RefreshRemoteIis());
+                id => service.Describe(resource, name, id), () => RefreshRemoteIis(), profile.Id);
         }
         catch (Exception error) { Toast(ErrorText(error), true); }
     }

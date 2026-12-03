@@ -57,6 +57,23 @@ internal static class Lang
         Variáveis|Variables|Variables|Variablen|Variabili
         Sem application pool associado.|No hay un grupo de aplicaciones asociado.|Aucun pool d’applications associé.|Kein Anwendungspool zugeordnet.|Nessun pool di applicazioni associato.
         Nova variável|Nueva variable|Nouvelle variable|Neue Variable|Nuova variabile
+        Copiar variáveis|Copiar variables|Copier les variables|Variablen kopieren|Copia variabili
+        Site de destino|Sitio de destino|Site de destination|Zielwebsite|Sito di destinazione
+        Variáveis a copiar|Variables que copiar|Variables à copier|Zu kopierende Variablen|Variabili da copiare
+        Selecionar todas|Seleccionar todas|Tout sélectionner|Alle auswählen|Seleziona tutte
+        Limpar seleção|Borrar selección|Effacer la sélection|Auswahl aufheben|Deseleziona tutto
+        Copiar|Copiar|Copier|Kopieren|Copia
+        Substituir variáveis com o mesmo nome|Reemplazar variables con el mismo nombre|Remplacer les variables du même nom|Gleichnamige Variablen ersetzen|Sostituisci le variabili con lo stesso nome
+        O pool de destino é reciclado após a cópia, se houver alterações e estiver em execução.|El grupo de destino se recicla tras la copia si hubo cambios y está en ejecución.|Le pool de destination est recyclé après la copie s’il est actif et a été modifié.|Der Zielpool wird nach dem Kopieren recycelt, wenn er läuft und Änderungen vorliegen.|Il pool di destinazione viene riciclato dopo la copia se è in esecuzione e ci sono modifiche.
+        O site selecionado usa o mesmo pool de origem.|El sitio seleccionado usa el mismo grupo de origen.|Le site sélectionné utilise le pool source.|Die gewählte Website verwendet den Quellpool.|Il sito selezionato usa il pool di origine.
+        Pool de destino · {0}|Grupo de destino · {0}|Pool de destination · {0}|Zielpool · {0}|Pool di destinazione · {0}
+        Selecione um site de destino.|Selecciona un sitio de destino.|Sélectionnez un site de destination.|Wählen Sie eine Zielwebsite aus.|Seleziona un sito di destinazione.
+        Selecione pelo menos uma variável.|Selecciona al menos una variable.|Sélectionnez au moins une variable.|Wählen Sie mindestens eine Variable aus.|Seleziona almeno una variabile.
+        A seleção contém nomes de variáveis duplicados.|La selección contiene nombres de variables duplicados.|La sélection contient des noms de variables en double.|Die Auswahl enthält doppelte Variablennamen.|La selezione contiene nomi di variabili duplicati.
+        O destino mudou. Volte a selecionar o site.|El destino cambió. Vuelve a seleccionar el sitio.|La destination a changé. Sélectionnez de nouveau le site.|Das Ziel hat sich geändert. Wählen Sie die Website erneut aus.|La destinazione è cambiata. Seleziona di nuovo il sito.
+        Não foi possível guardar as variáveis no pool de destino.|No se pudieron guardar las variables en el grupo de destino.|Impossible d’enregistrer les variables dans le pool de destination.|Die Variablen konnten im Zielpool nicht gespeichert werden.|Impossibile salvare le variabili nel pool di destinazione.
+        {0} adicionadas, {1} substituídas e {2} mantidas em «{3}».|{0} añadidas, {1} reemplazadas y {2} conservadas en «{3}».|{0} ajoutées, {1} remplacées et {2} conservées dans «{3}».|{0} hinzugefügt, {1} ersetzt und {2} beibehalten in „{3}“.|{0} aggiunte, {1} sostituite e {2} mantenute in «{3}».
+        Pool de destino reciclado.|Grupo de destino reciclado.|Pool de destination recyclé.|Zielpool recycelt.|Pool di destinazione riciclato.
         Sem variáveis.|Sin variables.|Aucune variable.|Keine Variablen.|Nessuna variabile.
         Editar variável|Editar variable|Modifier la variable|Variable bearbeiten|Modifica variabile
         Pool partilhado por {0} sites.|Grupo compartido por {0} sitios.|Pool partagé par {0} sites.|Pool wird von {0} Websites verwendet.|Pool condiviso da {0} siti.
@@ -220,6 +237,7 @@ internal static class Lang
         Filtrar por site|Filtrar por sitio|Filtrer par site|Nach Website filtern|Filtra per sito
         Filtrar por pool|Filtrar por grupo|Filtrer par pool|Nach Pool filtern|Filtra per pool
         Problemas|Problemas|Incidents|Probleme|Problemi
+        A carregar…|Cargando…|Chargement…|Wird geladen…|Caricamento…
         A ler registos…|Leyendo registros…|Lecture des journaux…|Protokolle werden gelesen…|Lettura dei registri…
         Sem registos para mostrar.|No hay registros para mostrar.|Aucune entrée à afficher.|Keine Einträge vorhanden.|Nessuna voce da mostrare.
         Pesquisar registos|Buscar registros|Rechercher des entrées|Protokolle durchsuchen|Cerca nei registri
@@ -311,6 +329,23 @@ internal static class Lang
         Variáveis|Variables
         Sem application pool associado.|No associated application pool.
         Nova variável|New variable
+        Copiar variáveis|Copy variables
+        Site de destino|Destination site
+        Variáveis a copiar|Variables to copy
+        Selecionar todas|Select all
+        Limpar seleção|Clear selection
+        Copiar|Copy
+        Substituir variáveis com o mesmo nome|Overwrite variables with the same name
+        O pool de destino é reciclado após a cópia, se houver alterações e estiver em execução.|If the copy changes any variables, the destination pool recycles when it is running.
+        O site selecionado usa o mesmo pool de origem.|The selected site uses the source pool.
+        Pool de destino · {0}|Destination pool · {0}
+        Selecione um site de destino.|Select a destination site.
+        Selecione pelo menos uma variável.|Select at least one variable.
+        A seleção contém nomes de variáveis duplicados.|The selection contains duplicate variable names.
+        O destino mudou. Volte a selecionar o site.|The destination changed. Select the site again.
+        Não foi possível guardar as variáveis no pool de destino.|Could not save the variables in the destination pool.
+        {0} adicionadas, {1} substituídas e {2} mantidas em «{3}».|{0} added, {1} replaced, and {2} kept in “{3}”.
+        Pool de destino reciclado.|Destination pool recycled.
         Sem variáveis.|No variables.
         Editar variável|Edit variable
         Pool partilhado por {0} sites.|Pool shared by {0} sites.
@@ -510,6 +545,7 @@ internal static class Lang
         Filtrar por site|Filter by site
         Filtrar por pool|Filter by pool
         Problemas|Problems
+        A carregar…|Loading…
         A ler registos…|Reading logs…
         Sem registos para mostrar.|No logs to show.
         Pesquisar registos|Find logs

@@ -5,7 +5,7 @@ A Windows desktop app for managing local and remote IIS servers.
 [Website](https://rubendmribeiro.github.io/iis-rivet/) · [Download for Windows x64](https://github.com/rubendmribeiro/iis-rivet/releases/latest/download/IISRivet.exe)
 
 - Manage sites, HTTP and HTTPS bindings, and application pools.
-- Edit pool environment variables and recycle pools manually or on a schedule.
+- Edit and copy environment variables between sites. Recycle pools manually or on a schedule.
 - Schedule GET and POST requests per site through Windows Task Scheduler.
 - Inspect recent W3C request logs and IIS events by site or application pool.
 - Manage existing remote sites and pools over WinRM, including bindings, variables, recycling, HTTP jobs, and logs.

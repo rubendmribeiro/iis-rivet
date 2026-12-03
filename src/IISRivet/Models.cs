@@ -26,6 +26,11 @@ internal sealed record PoolInfo(string Name, string Runtime, ServerState State, 
     public int Sites => AssociatedSites.Count;
 }
 internal sealed record VariableInfo(string Name, string Value);
+internal sealed record VariableCopyTarget(long Id, string Site, string Pool, int PoolSites);
+internal sealed record VariableCopyResult(int Added, int Replaced, int Kept)
+{
+    public bool Changed => Added + Replaced > 0;
+}
 internal sealed record RecycleSettings(TimeSpan Interval, IReadOnlyList<TimeSpan> Times);
 internal sealed record CertificateInfo(string Store, byte[] Hash, string Label);
 internal sealed record BindingInfo(string Protocol, string Address, int Port, string Host, int SslFlags = 0,
@@ -67,6 +72,8 @@ internal interface IIisConfiguration
     RecycleOutcome RecyclePool(string name, bool skipInactive = false);
     IReadOnlyList<VariableInfo> Variables(string name);
     void SaveVariable(string pool, VariableInfo? previous, VariableInfo? input);
+    VariableCopyTarget ReadVariableCopyTarget(long? id, string name);
+    VariableCopyResult CopyVariables(VariableCopyTarget target, IReadOnlyList<VariableInfo> source, bool overwrite);
     RecycleSettings Recycling(string pool);
     void SaveRecycling(string pool, RecycleSettings settings);
 }
@@ -156,6 +163,37 @@ internal static class Rules
         if (value.Length == 0)
             throw new InvalidOperationException("É obrigatório preencher o valor da variável.");
         return new VariableInfo(key, value);
+    }
+
+    public static void CheckVariableCopy(IReadOnlyList<VariableInfo> source)
+    {
+        if (source.Count == 0)
+            throw new InvalidOperationException("Selecione pelo menos uma variável.");
+        if (source.Select(item => item.Name).Distinct(StringComparer.OrdinalIgnoreCase).Count() != source.Count)
+            throw new InvalidOperationException("A seleção contém nomes de variáveis duplicados.");
+    }
+
+    public static (VariableCopyResult Result, List<VariableInfo> Writes) PlanVariableCopy(
+        IReadOnlyList<VariableInfo> source, IReadOnlyDictionary<string, VariableInfo> destination, bool overwrite)
+    {
+        CheckVariableCopy(source);
+        var added = 0;
+        var replaced = 0;
+        var writes = new List<VariableInfo>();
+        foreach (var item in source)
+        {
+            if (!destination.TryGetValue(item.Name, out var current))
+            {
+                writes.Add(item);
+                added++;
+            }
+            else if (overwrite && current.Value != item.Value)
+            {
+                writes.Add(current with { Value = item.Value });
+                replaced++;
+            }
+        }
+        return (new VariableCopyResult(added, replaced, source.Count - writes.Count), writes);
     }
 
     public static TimeOnly Clock(string value)

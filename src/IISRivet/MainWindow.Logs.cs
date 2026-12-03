@@ -1,13 +1,19 @@
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 
 namespace IISRivet;
 
 public partial class MainWindow
 {
-    private sealed record LogChoice<T>(T Value, string Label)
+    private sealed record LogDevice(Guid? Id, string Host, string Description, bool ShowSeparator = false)
+    {
+        public bool IsRemote => Id is not null;
+    }
+
+    private sealed record LogChoice<T>(LogDevice Device, T Value, string Label)
     {
         public override string ToString() => Label;
     }
@@ -46,34 +52,7 @@ public partial class MainWindow
         var refresh = IconButton(T("Atualizar"), "arrow-path", async button => await RefreshLogs(button));
         PageButtons.Children.Add(refresh);
 
-        LogFilters.Children.Clear();
-        if (iisReadiness?.Ready == false) logServer = remoteProfile?.Id;
-        var selectedProfile = remoteProfile?.Id == logServer ? remoteProfile : null;
-        if (selectedProfile is null) logServer = null;
-        var siteChoices = selectedProfile is null
-            ? sites.DistinctBy(site => site.Id).Select(site => new LogChoice<long?>(site.Id, site.Name)).ToList()
-            : selectedProfile.Inventory.Sites.Where(site => site.Id is > 0).DistinctBy(site => site.Id)
-                .Select(site => new LogChoice<long?>(site.Id, site.Name)).ToList();
-        siteChoices.Insert(0, new(null, T("Todos os sites")));
-        var siteFilter = LogFilter(siteChoices, logScope.SiteId, T("Filtrar por site"), 137);
-        var poolNames = selectedProfile is null ? pools.Select(pool => pool.Name) : selectedProfile.Inventory.Pools.Select(pool => pool.Name);
-        var poolChoices = poolNames.Select(name => new LogChoice<string?>(name, name)).ToList();
-        poolChoices.Insert(0, new(null, T("Todos os pools")));
-        var poolFilter = LogFilter(poolChoices, logScope.Pool, T("Filtrar por pool"), 137);
-        LogFilters.Children.Add(siteFilter);
-        LogFilters.Children.Add(poolFilter);
-        siteFilter.SelectionChanged += async (_, _) =>
-        {
-            if (siteFilter.SelectedItem is not LogChoice<long?> choice) return;
-            logScope = logScope with { SiteId = choice.Value };
-            await RefreshLogs();
-        };
-        poolFilter.SelectionChanged += async (_, _) =>
-        {
-            if (poolFilter.SelectedItem is not LogChoice<string?> choice) return;
-            logScope = logScope with { Pool = choice.Value };
-            await RefreshLogs();
-        };
+        var filtersChanged = RenderLogFilters();
 
         var console = new DockPanel { LastChildFill = true };
         console.Resources["Text"] = LogText;
@@ -111,23 +90,6 @@ public partial class MainWindow
         };
         DockPanel.SetDock(problems, Dock.Right);
         header.Children.Add(problems);
-        if (remoteProfile is { } profile)
-        {
-            var server = LogFilter<Guid?>([new(null, T("Computador local")), new(profile.Id, profile.Endpoint.Host)],
-                logServer, T("Servidor"), 150);
-            server.VerticalAlignment = VerticalAlignment.Center;
-            server.IsEnabled = iisReadiness?.Ready != false;
-            server.SelectionChanged += (_, _) =>
-            {
-                if (server.SelectedItem is not LogChoice<Guid?> choice || logServer == choice.Value) return;
-                logServer = choice.Value;
-                logScope = new LogScope(ProblemsOnly: logScope.ProblemsOnly);
-                LeaveLogsPage();
-                RenderPage();
-            };
-            DockPanel.SetDock(server, Dock.Right);
-            header.Children.Add(server);
-        }
 
         logNotice = ConsoleText("");
         logNotice.Foreground = LogAmber;
@@ -150,7 +112,7 @@ public partial class MainWindow
         AutomationProperties.SetLiveSetting(logStatus, AutomationLiveSetting.Polite);
         listArea.Children.Add(logStatus);
         RenderLogRows();
-        if (logResult is null && logRead is null) _ = RefreshLogs();
+        if (filtersChanged || (logResult is null && logRead is null)) _ = RefreshLogs();
 
         void AddLogTab(string label, LogSource? source)
         {
@@ -160,12 +122,102 @@ public partial class MainWindow
         }
     }
 
-    private static ComboBox LogFilter<T>(IReadOnlyList<LogChoice<T>> choices, T selected, string title, double width)
+    private bool RenderLogFilters()
     {
-        var filter = new ComboBox { ItemsSource = choices, Width = width, MinHeight = 29,
-            SelectedItem = choices.FirstOrDefault(choice => EqualityComparer<T>.Default.Equals(choice.Value, selected)) ?? choices[0],
-            Margin = new Thickness(0, 0, 7, 0), ToolTip = title };
-        AutomationProperties.SetName(filter, title);
+        LogFilters.Children.Clear();
+        var localAvailable = iisReadiness?.Ready != false;
+        var siteChoices = new List<LogChoice<long?>>();
+        var poolChoices = new List<LogChoice<string?>>();
+        if (localAvailable)
+        {
+            var local = new LogDevice(null, Environment.MachineName, T("Computador local"));
+            AddChoices(local, sites.Select(site => (site.Id, site.Name)), pools.Select(pool => pool.Name));
+        }
+        if (remoteProfile is { } profile)
+        {
+            var remote = new LogDevice(profile.Id, profile.Endpoint.Host, T("IIS remoto"), ShowSeparator: localAvailable);
+            AddChoices(remote, profile.Inventory.Sites.Where(site => site.Id is > 0).Select(site => (site.Id!.Value, site.Name)),
+                profile.Inventory.Pools.Select(pool => pool.Name));
+        }
+        if (siteChoices.Count == 0) return false;
+
+        var oldServer = logServer;
+        var oldScope = logScope;
+        if (!siteChoices.Any(choice => choice.Device.Id == logServer))
+        {
+            logServer = siteChoices[0].Device.Id;
+            logScope = new LogScope(ProblemsOnly: logScope.ProblemsOnly);
+        }
+
+        var siteFilter = LogFilter(siteChoices, "Filtrar por site");
+        var poolFilter = LogFilter(poolChoices, "Filtrar por pool");
+        SelectFilters();
+        LogFilters.Children.Add(siteFilter);
+        LogFilters.Children.Add(poolFilter);
+
+        var syncing = false;
+        siteFilter.SelectionChanged += async (_, _) =>
+        {
+            if (!syncing && siteFilter.SelectedItem is LogChoice<long?> choice)
+                await Apply(choice.Device.Id, scope => scope with { SiteId = choice.Value });
+        };
+        poolFilter.SelectionChanged += async (_, _) =>
+        {
+            if (!syncing && poolFilter.SelectedItem is LogChoice<string?> choice)
+                await Apply(choice.Device.Id, scope => scope with { Pool = choice.Value });
+        };
+        return oldServer != logServer || oldScope != logScope;
+
+        void AddChoices(LogDevice device, IEnumerable<(long Id, string Name)> deviceSites, IEnumerable<string> devicePools)
+        {
+            siteChoices.Add(new(device, null, T("Todos os sites")));
+            siteChoices.AddRange(deviceSites.DistinctBy(site => site.Id).OrderBy(site => site.Name, StringComparer.CurrentCultureIgnoreCase)
+                .Select(site => new LogChoice<long?>(device, site.Id, site.Name)));
+            poolChoices.Add(new(device, null, T("Todos os pools")));
+            poolChoices.AddRange(devicePools.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.CurrentCultureIgnoreCase)
+                .Select(pool => new LogChoice<string?>(device, pool, pool)));
+        }
+
+        void SelectFilters()
+        {
+            var selectedSite = FindChoice(siteChoices, logServer, logScope.SiteId);
+            var selectedPool = FindChoice(poolChoices, logServer, logScope.Pool);
+            logScope = logScope with { SiteId = selectedSite.Value, Pool = selectedPool.Value };
+            siteFilter.SelectedItem = selectedSite;
+            poolFilter.SelectedItem = selectedPool;
+            foreach (var filter in new[] { siteFilter, poolFilter })
+            {
+                filter.ToolTip = $"{AutomationProperties.GetName(filter)} · {selectedSite.Device.Host}";
+                AutomationProperties.SetHelpText(filter, selectedSite.Device.Host);
+            }
+        }
+
+        async Task Apply(Guid? server, Func<LogScope, LogScope> update)
+        {
+            if (server != logServer)
+            {
+                logServer = server;
+                logScope = new LogScope(ProblemsOnly: logScope.ProblemsOnly);
+            }
+            logScope = update(logScope);
+            syncing = true;
+            try { SelectFilters(); }
+            finally { syncing = false; }
+            await RefreshLogs();
+        }
+    }
+
+    private static LogChoice<T> FindChoice<T>(IEnumerable<LogChoice<T>> choices, Guid? server, T value) =>
+        choices.FirstOrDefault(choice => choice.Device.Id == server && EqualityComparer<T>.Default.Equals(choice.Value, value))
+        ?? choices.First(choice => choice.Device.Id == server);
+
+    private static ComboBox LogFilter<T>(List<LogChoice<T>> choices, string title)
+    {
+        var view = new ListCollectionView(choices);
+        view.GroupDescriptions.Add(new PropertyGroupDescription(nameof(LogChoice<T>.Device)));
+        var filter = new ComboBox { Style = StyleFor("LogFilter"), ItemsSource = view };
+        filter.GroupStyle.Add((GroupStyle)Application.Current.FindResource("LogDeviceGroup"));
+        AutomationProperties.SetName(filter, Lang.T(title));
         return filter;
     }
 

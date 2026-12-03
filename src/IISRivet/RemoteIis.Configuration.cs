@@ -58,6 +58,28 @@ internal static partial class RemoteIis
                         return @{ Name = $pool.Name; Runtime = [string]$pool.ManagedRuntimeVersion; State = (State $pool);
                             AssociatedSites = $associated }
                     }
+                    function ReadVariableCopyTarget {
+                        $site = Site
+                        if (![string]::Equals([string]$site.Name, [string]$request.Name, [StringComparison]::OrdinalIgnoreCase)) {
+                            throw 'O destino mudou. Volte a selecionar o site.'
+                        }
+                        $poolName = [string]$site.Applications['/'].ApplicationPoolName
+                        if (!$poolName) { throw 'Sem application pool associado.' }
+                        $pool = DescribePool (Pool $poolName)
+                        return @{ Id = $site.Id; Site = $site.Name; Pool = $pool.Name; PoolSites = $pool.AssociatedSites.Count }
+                    }
+                    function StoreVariable($variables, $entry, [string]$name, [string]$value) {
+                        if ($null -ne $entry -and $entry.IsLocallyStored -and
+                            [string]::Equals([string]$entry['name'], $name, [StringComparison]::Ordinal)) {
+                            $entry['value'] = $value
+                        } else {
+                            if ($null -ne $entry) { $null = $variables.Remove($entry) }
+                            $entry = $variables.CreateElement('add')
+                            $entry['name'] = $name
+                            $entry['value'] = $value
+                            $null = $variables.Add($entry)
+                        }
+                    }
                     try {
                         switch ($request.Operation) {
                             'DescribeSite' {
@@ -110,13 +132,7 @@ internal static partial class RemoteIis
                                     } else {
                                         if (($null -eq $before -or $before.Name -ne $after.Name) -and
                                             ($variables | Where-Object { $_['name'] -eq $after.Name })) { throw 'That variable already exists.' }
-                                        if ($null -eq $entry -or !$entry.IsLocallyStored -or $before.Name -cne $after.Name) {
-                                            if ($null -ne $entry) { $null = $variables.Remove($entry) }
-                                            $entry = $variables.CreateElement('add')
-                                            $entry['name'] = [string]$after.Name
-                                            $entry['value'] = [string]$after.Value
-                                            $null = $variables.Add($entry)
-                                        } else { $entry['value'] = [string]$after.Value }
+                                        StoreVariable $variables $entry ([string]$after.Name) ([string]$after.Value)
                                     }
                                     $manager.CommitChanges()
                                     $data = $true
@@ -125,6 +141,32 @@ internal static partial class RemoteIis
                                         'The variable changed. Reopen the editor.', 'That variable already exists.') { throw }
                                     throw 'IIS could not save the remote variable.'
                                 }
+                            }
+                            'VariableCopyTarget' { $data = ReadVariableCopyTarget }
+                            'CopyVariables' {
+                                $target = ReadVariableCopyTarget
+                                $copy = $request.Input
+                                if ($null -eq $request.Id -or $target.Pool -cne $copy.Pool -or $target.PoolSites -ne $copy.PoolSites) {
+                                    throw 'O destino mudou. Volte a selecionar o site.'
+                                }
+                                $data = @{ Added = 0; Replaced = 0; Kept = 0 }
+                                try {
+                                    $variables = (Pool $target.Pool).GetCollection('environmentVariables')
+                                    $existing = [Collections.Generic.Dictionary[string, object]]::new([StringComparer]::OrdinalIgnoreCase)
+                                    foreach ($entry in $variables) { $existing.Add([string]$entry['name'], $entry) }
+                                    foreach ($item in $copy.Source) {
+                                        $entry = $null
+                                        if (!$existing.TryGetValue([string]$item.Name, [ref]$entry)) {
+                                            StoreVariable $variables $null ([string]$item.Name) ([string]$item.Value)
+                                            $data.Added++
+                                        } elseif ($copy.Overwrite -and
+                                            ![string]::Equals([string]$entry['value'], [string]$item.Value, [StringComparison]::Ordinal)) {
+                                            StoreVariable $variables $entry ([string]$entry['name']) ([string]$item.Value)
+                                            $data.Replaced++
+                                        } else { $data.Kept++ }
+                                    }
+                                    if ($data.Added + $data.Replaced -gt 0) { $manager.CommitChanges() }
+                                } catch { throw 'Não foi possível guardar as variáveis no pool de destino.' }
                             }
                             'Recycling' {
                                 $periodic = (Pool $request.Name).Recycling.PeriodicRestart

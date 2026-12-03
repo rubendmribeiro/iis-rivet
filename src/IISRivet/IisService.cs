@@ -306,18 +306,66 @@ internal sealed class IisService(Func<ServerManager>? openConfiguration = null) 
             input = Rules.Variable(input.Name, input.Value);
             if (!Same(previous?.Name, input.Name) && variables.Any(item => Same(ReadVariable(item).Name, input.Name)))
                 throw new InvalidOperationException("Já existe uma variável com esse nome no pool.");
-            if (element is null || !element.IsLocallyStored || previous?.Name != input.Name)
-            {
-                if (element is not null) variables.Remove(element);
-                element = variables.CreateElement("add");
-                element["name"] = input.Name;
-                element["value"] = input.Value;
-                variables.Add(element);
-            }
-            else
-                element["value"] = input.Value;
+            StoreVariable(variables, element, input);
         }
         manager.CommitChanges();
+    }
+
+    public VariableCopyTarget ReadVariableCopyTarget(long? id, string name)
+    {
+        using var manager = Open();
+        return ReadVariableCopyTarget(manager, id, name);
+    }
+
+    public VariableCopyResult CopyVariables(VariableCopyTarget target, IReadOnlyList<VariableInfo> source, bool overwrite)
+    {
+        using var manager = Open();
+        var current = ReadVariableCopyTarget(manager, target.Id, target.Site);
+        if (target != current)
+            throw new InvalidOperationException("O destino mudou. Volte a selecionar o site.");
+
+        var variables = FindPool(manager, current.Pool).GetCollection("environmentVariables");
+        var existing = variables.ToDictionary(item => (string)item["name"], StringComparer.OrdinalIgnoreCase);
+        var (result, writes) = Rules.PlanVariableCopy(source,
+            existing.ToDictionary(entry => entry.Key, entry => ReadVariable(entry.Value), StringComparer.OrdinalIgnoreCase), overwrite);
+        if (!result.Changed) return result;
+        try
+        {
+            foreach (var item in writes) StoreVariable(variables, existing.GetValueOrDefault(item.Name), item);
+            manager.CommitChanges();
+        }
+        catch (Exception exception) when (exception is InvalidOperationException or ArgumentException or IOException
+            or System.Runtime.InteropServices.COMException)
+        {
+            throw new InvalidOperationException("Não foi possível guardar as variáveis no pool de destino.");
+        }
+        return result;
+    }
+
+    private static VariableCopyTarget ReadVariableCopyTarget(ServerManager manager, long? id, string name)
+    {
+        var site = id is { } knownId ? FindSite(manager, knownId) : manager.Sites.FirstOrDefault(item => Same(item.Name, name));
+        if (site is null || !Same(site.Name, name))
+            throw new InvalidOperationException("O destino mudou. Volte a selecionar o site.");
+        var pool = site.Applications["/"]?.ApplicationPoolName;
+        if (string.IsNullOrEmpty(pool)) throw new InvalidOperationException("Sem application pool associado.");
+        var actualPool = FindPool(manager, pool).Name;
+        var count = manager.Sites.Count(item => item.Applications.Any(app => Same(app.ApplicationPoolName, actualPool)));
+        return new VariableCopyTarget(site.Id, site.Name, actualPool, count);
+    }
+
+    private static void StoreVariable(ConfigurationElementCollection collection, ConfigurationElement? element, VariableInfo input)
+    {
+        if (element is not null && element.IsLocallyStored && (string)element["name"] == input.Name)
+        {
+            element["value"] = input.Value;
+            return;
+        }
+        if (element is not null) collection.Remove(element);
+        element = collection.CreateElement("add");
+        element["name"] = input.Name;
+        element["value"] = input.Value;
+        collection.Add(element);
     }
 
     public RecycleSettings Recycling(string pool)

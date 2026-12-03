@@ -23,6 +23,7 @@ internal sealed class FormWindow : Window
     private bool dismissing;
     private bool alignmentQueued;
     public StackPanel Body { get; } = new();
+    public Grid BodyViewport { get; } = new();
     public StackPanel HeaderBelow { get; } = new();
     public TextBlock Heading { get; }
 
@@ -102,7 +103,8 @@ internal sealed class FormWindow : Window
         heading.Children.Add(MainWindow.Line());
         shell.Children.Add(heading);
         Body.Margin = new Thickness(13, 10, 13, 10);
-        shell.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = Body });
+        BodyViewport.Children.Add(new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = Body });
+        shell.Children.Add(BodyViewport);
 
         var close = MainWindow.ActionButton(Lang.T(cancel), null, "QuietButton", () => Dismiss(false));
         if (cancel == "Fechar") AutomationProperties.SetName(closeIcon, Lang.T("Fechar janela"));

@@ -106,6 +106,15 @@ internal sealed class RemoteIisService(RemoteIisProfile profile, CancellationTok
     public void SaveVariable(string pool, VariableInfo? previous, VariableInfo? input) =>
         Request<bool>("SaveVariable", pool, input: input is null ? null : Rules.Variable(input.Name, input.Value), previous: previous);
 
+    public VariableCopyTarget ReadVariableCopyTarget(long? id, string name) =>
+        Request<VariableCopyTarget>("VariableCopyTarget", name, id);
+
+    public VariableCopyResult CopyVariables(VariableCopyTarget target, IReadOnlyList<VariableInfo> source, bool overwrite)
+    {
+        Rules.CheckVariableCopy(source);
+        return Request<VariableCopyResult>("CopyVariables", target.Site, target.Id, new { target.Pool, target.PoolSites, Source = source, Overwrite = overwrite });
+    }
+
     public RecycleSettings Recycling(string pool) => Request<RecycleSettings>("Recycling", pool);
 
     public void SaveRecycling(string pool, RecycleSettings settings) =>

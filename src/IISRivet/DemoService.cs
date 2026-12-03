@@ -189,6 +189,27 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
         variables[pool] = entries;
     }
 
+    public VariableCopyTarget ReadVariableCopyTarget(long? id, string name)
+    {
+        var site = sites.FirstOrDefault(item => (id is null || item.Id == id) &&
+            string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("O destino mudou. Volte a selecionar o site.");
+        var pool = Pools().FirstOrDefault(item => string.Equals(item.Name, site.Pool, StringComparison.OrdinalIgnoreCase))
+            ?? throw new InvalidOperationException("Sem application pool associado.");
+        return new VariableCopyTarget(site.Id, site.Name, pool.Name, pool.Sites);
+    }
+
+    public VariableCopyResult CopyVariables(VariableCopyTarget target, IReadOnlyList<VariableInfo> source, bool overwrite)
+    {
+        if (target != ReadVariableCopyTarget(target.Id, target.Site))
+            throw new InvalidOperationException("O destino mudou. Volte a selecionar o site.");
+        var entries = Variables(target.Pool).ToDictionary(item => item.Name, StringComparer.OrdinalIgnoreCase);
+        var (result, writes) = Rules.PlanVariableCopy(source, entries, overwrite);
+        foreach (var item in writes) entries[item.Name] = item;
+        if (result.Changed) variables[target.Pool] = entries.Values.ToList();
+        return result;
+    }
+
     public RecycleSettings Recycling(string pool) => recycling.TryGetValue(pool, out var value)
         ? value : new(TimeSpan.FromMinutes(1740), []);
 

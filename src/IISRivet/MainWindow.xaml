@@ -17,7 +17,7 @@
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
             <Grid.RowDefinitions>
-                <RowDefinition Height="34"/>
+                <RowDefinition Height="46"/>
                 <RowDefinition Height="*"/>
             </Grid.RowDefinitions>
 
@@ -44,9 +44,9 @@
             </StackPanel>
             <Border Grid.Column="1" Background="{DynamicResource Canvas}">
                 <Grid>
-                    <TextBlock x:Name="PageTitle" Text="Sites" FontWeight="SemiBold" FontSize="14"
-                        HorizontalAlignment="Left" Margin="17,0,0,0"/>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right"
+                    <TextBlock x:Name="PageTitle" Text="Sites" FontWeight="SemiBold" FontSize="18"
+                        HorizontalAlignment="Left" VerticalAlignment="Bottom" Margin="17,0,0,6"/>
+                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Top" Height="34"
                         shell:WindowChrome.IsHitTestVisibleInChrome="True" Margin="0,0,4,0">
                         <Button x:Name="CaptionUpdate" Style="{StaticResource CaptionButton}" Click="OpenUpdates" Visibility="Collapsed">
                             <local:Hero NameOfIcon="arrow-down-tray" Width="16" Height="16" Ink="{DynamicResource Accent}"/>
@@ -64,7 +64,7 @@
                 </Grid>
             </Border>
 
-            <Grid x:Name="PageContent" Grid.Row="1" Grid.Column="1" Margin="17,14,17,14">
+            <Grid x:Name="PageContent" Grid.Row="1" Grid.Column="1" Margin="17,7,17,14">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="*"/>

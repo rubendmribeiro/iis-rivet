@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Input;
 using static IISRivet.MainWindow;
 
 namespace IISRivet;
@@ -14,8 +15,12 @@ internal sealed class ResourceWindow
     private readonly IIisService? local;
     private readonly Func<long?, RemoteIisDetails>? describe;
     private readonly Func<Task>? refreshInventory;
+    private readonly Guid? deviceId;
     private RemoteIisDetails? remoteDetails;
     private long? remoteSiteId;
+    private Viewbox? loadingRing;
+    private bool readingDetails;
+    private string? detailsError;
     private readonly IJobService? scheduler;
     private readonly FormWindow form;
     private readonly long? siteId;
@@ -26,17 +31,19 @@ internal sealed class ResourceWindow
     private bool closed;
     private bool variableSearchOpen;
     private string variableQuery = "";
+    private Action<MouseButtonEventArgs>? dismissVariableSearch;
     private int renderVersion;
 
     private ResourceWindow(MainWindow main, IIisConfiguration iis, IJobService? scheduler, SiteInfo? site, PoolInfo? pool,
         RemoteResource? resource = null, string? name = null, string? host = null,
-        Func<long?, RemoteIisDetails>? describe = null, Func<Task>? refreshInventory = null)
+        Func<long?, RemoteIisDetails>? describe = null, Func<Task>? refreshInventory = null, Guid? deviceId = null)
     {
         this.main = main;
         this.iis = iis;
         local = resource is null ? (IIisService)iis : null;
         this.describe = describe;
         this.refreshInventory = refreshInventory;
+        this.deviceId = deviceId;
         this.scheduler = scheduler;
         siteId = site?.Id;
         poolKey = pool?.Name;
@@ -51,6 +58,7 @@ internal sealed class ResourceWindow
                 await RefreshFromButton(button);
             }, "arrow-path", leading: true);
         BuildTabs(hasSite);
+        form.PreviewMouseDown += (_, args) => dismissVariableSearch?.Invoke(args);
         form.Closed += (_, _) => closed = true;
         form.Loaded += async (_, _) =>
         {
@@ -66,9 +74,9 @@ internal sealed class ResourceWindow
         new ResourceWindow(main, iis, null, null, pool).Show();
 
     public static Task Remote(MainWindow main, IIisConfiguration iis, IJobService scheduler, RemoteResource resource,
-        string name, string host, Func<long?, RemoteIisDetails> describe, Func<Task> refreshInventory) =>
+        string name, string host, Func<long?, RemoteIisDetails> describe, Func<Task> refreshInventory, Guid? deviceId) =>
         new ResourceWindow(main, iis, resource == RemoteResource.Site ? scheduler : null, null, null,
-            resource, name, host, describe, refreshInventory).Show();
+            resource, name, host, describe, refreshInventory, deviceId).Show();
 
     private IReadOnlyList<PoolInfo> Pools => describe is null ? main.Pools : remoteDetails?.Pools ?? [];
     private PoolInfo? FindPool(string name) =>
@@ -108,9 +116,17 @@ internal sealed class ResourceWindow
         }
         else
         {
+            if (readingDetails) return;
+            readingDetails = true;
+            ++renderVersion;
+            dismissVariableSearch = null;
+            form.Body.Children.Clear();
+            SetLoading(true);
             var result = await main.LoadData(() => describe(remoteSiteId));
             if (closed) return;
+            readingDetails = false;
             remoteDetails = result.Value;
+            detailsError = result.Error;
             remoteSiteId ??= remoteDetails?.Site?.Id;
             message ??= result.Error;
             isError |= result.Error is not null;
@@ -121,8 +137,10 @@ internal sealed class ResourceWindow
 
     private async Task Render(string? message = null, bool isError = false)
     {
-        if (closed) return;
+        if (closed || readingDetails) return;
         var render = ++renderVersion;
+        dismissVariableSearch = null;
+        SetLoading(false);
         var site = describe is not null ? remoteDetails?.Site : siteId is { } id ? main.Site(id) : null;
         var pool = describe is not null && site is null ? remoteDetails?.Pools.SingleOrDefault() :
             poolKey is not null ? main.Pool(poolKey) : null;
@@ -131,6 +149,7 @@ internal sealed class ResourceWindow
         if (site is null && pool is null)
         {
             if (describe is null) form.Close();
+            else if (detailsError is not null && detailsError != message) Notice(detailsError, true);
             return;
         }
         form.Heading.Text = form.Title = site?.Name ?? pool!.Name;
@@ -142,7 +161,7 @@ internal sealed class ResourceWindow
         else if (active == Section.Cron && site is not null)
         {
             var jobs = describe is null ? (main.Jobs(site.Id), main.JobsError) :
-                await main.LoadData(() => (IReadOnlyList<JobInfo>)scheduler!.List().Where(job => job.SiteId == site.Id).ToArray());
+                await ReadSection(() => (IReadOnlyList<JobInfo>)scheduler!.List().Where(job => job.SiteId == site.Id).ToArray(), render);
             if (!closed && render == renderVersion) Cron(site, jobs.Item1 ?? [], jobs.Item2);
         }
         else if (active == Section.Sites && pool is not null)
@@ -151,7 +170,7 @@ internal sealed class ResourceWindow
         {
             var name = site?.Pool ?? pool!.Name;
             if (string.IsNullOrEmpty(name)) { Notice(T("Sem application pool associado.")); return; }
-            var data = await main.LoadData(() => iis.Variables(name));
+            var data = await ReadSection(() => iis.Variables(name), render);
             if (closed || render != renderVersion) return;
             if (data.Error is not null) Notice(data.Error, true);
             else Variables(name, site?.Name, data.Value!);
@@ -172,9 +191,26 @@ internal sealed class ResourceWindow
                 if (variableSearchOpen) search.Focus();
                 else search.Clear();
             });
-            var tools = new StackPanel { Orientation = Orientation.Horizontal };
-            tools.Children.Add(search);
-            tools.Children.Add(clear);
+            var searchArea = new StackPanel { Orientation = Orientation.Horizontal, Children = { search, clear } };
+            searchArea.IsKeyboardFocusWithinChanged += (_, _) =>
+            {
+                if (!searchArea.IsKeyboardFocusWithin) HideEmptySearch();
+            };
+            dismissVariableSearch = args =>
+            {
+                if (args.OriginalSource is DependencyObject source && source != searchArea && !searchArea.IsAncestorOf(source))
+                    HideEmptySearch();
+            };
+            var tools = new StackPanel { Orientation = Orientation.Horizontal, Children = { searchArea } };
+            var destinations = main.VariableDestinations(deviceId, siteName, name);
+            if (entries.Count > 0 && destinations.Count > 0)
+            {
+                tools.Children.Add(Icon("Copiar variáveis", "square-2-stack", async () =>
+                {
+                    var feedback = VariableCopyWindow.Show(main, form, deviceId, name, entries, destinations);
+                    if (feedback is not null) await Render(feedback.Message, feedback.IsError);
+                }));
+            }
             tools.Children.Add(Icon("Nova variável", "plus", async () => await Edit(null)));
             AddSection(title, tools);
             if (siteName is not null && count > 1)
@@ -183,6 +219,14 @@ internal sealed class ResourceWindow
             form.Body.Children.Add(list);
             search.TextChanged += (_, _) => { variableQuery = search.Text; Filter(); };
             Filter();
+
+            void HideEmptySearch()
+            {
+                if (!search.IsVisible || !string.IsNullOrWhiteSpace(search.Text)) return;
+                variableSearchOpen = false;
+                search.Clear();
+                search.Visibility = Visibility.Collapsed;
+            }
 
             void Filter()
             {
@@ -200,6 +244,37 @@ internal sealed class ResourceWindow
                 changedPools.Add(name);
                 await Render();
             }
+        }
+    }
+
+    private async Task<(T? Value, string? Error)> ReadSection<T>(Func<T> read, int render)
+    {
+        SetLoading(true);
+        try { return await main.LoadData(read); }
+        finally { if (!closed && render == renderVersion) SetLoading(false); }
+    }
+
+    private void SetLoading(bool visible)
+    {
+        if (describe is null) return;
+        if (!visible)
+        {
+            if (loadingRing is null) return;
+            form.BodyViewport.Children.Remove(loadingRing);
+            loadingRing = null;
+        }
+        else if (loadingRing is null)
+        {
+            loadingRing = new Viewbox
+            {
+                Width = 22,
+                Height = 22,
+                IsHitTestVisible = false,
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = ProgressRing("A carregar…", "Muted")
+            };
+            form.BodyViewport.Children.Add(loadingRing);
         }
     }
 
@@ -435,7 +510,7 @@ internal sealed class ResourceWindow
     private async Task Load<T>(Func<T> read, Func<T, bool> show)
     {
         SetActionsEnabled(false);
-        var result = await main.LoadData(read);
+        var result = await ReadSection(read, renderVersion);
         if (closed) return;
         SetActionsEnabled(true);
         if (result.Error is not null) { await Render(result.Error, true); return; }

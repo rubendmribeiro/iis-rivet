@@ -501,16 +501,7 @@ public partial class MainWindow : Window
 
     internal static void StartProgress(Button button)
     {
-        var rotation = new RotateTransform();
-        var ring = new System.Windows.Shapes.Path
-        {
-            Data = Geometry.Parse("M 7,1 A 6,6 0 1 1 1.8,4"),
-            Stroke = Brush("Text"), StrokeThickness = 1.6,
-            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
-            RenderTransformOrigin = new Point(.5, .5), RenderTransform = rotation
-        };
-        var content = new Grid { Width = 14, Height = 14, Children = { ring } };
-        AutomationProperties.SetName(content, T("A atualizar o estado IIS…"));
+        var content = ProgressRing("A atualizar o estado IIS…", "Text");
         if (button.Content is DockPanel row && row.Children.Count > 0)
         {
             content.Margin = new Thickness(0, 0, 7, 0);
@@ -519,9 +510,24 @@ public partial class MainWindow : Window
             row.Children.Insert(0, content);
         }
         else button.Content = content;
+    }
+
+    internal static Grid ProgressRing(string label, string ink)
+    {
+        var rotation = new RotateTransform();
+        var ring = new System.Windows.Shapes.Path
+        {
+            Data = Geometry.Parse("M 7,1 A 6,6 0 1 1 1.8,4"),
+            Stroke = Brush(ink), StrokeThickness = 1.6,
+            StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round,
+            RenderTransformOrigin = new Point(.5, .5), RenderTransform = rotation
+        };
+        var content = new Grid { Width = 14, Height = 14, Children = { ring } };
+        AutomationProperties.SetName(content, T(label));
         if (SystemParameters.ClientAreaAnimation)
             rotation.BeginAnimation(RotateTransform.AngleProperty, new DoubleAnimation(0, 360, TimeSpan.FromMilliseconds(680))
             { RepeatBehavior = RepeatBehavior.Forever });
+        return content;
     }
 
     internal static void AnimatePage(FrameworkElement content)
