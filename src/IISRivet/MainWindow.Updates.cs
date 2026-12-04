@@ -61,7 +61,7 @@ public partial class MainWindow
             checkedUpdates = true;
         }
         catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.IO.IOException
-            or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+            or System.IO.InvalidDataException or System.Text.Json.JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
         { updateError = T("Não foi possível verificar as atualizações.") + " " + ErrorText(exception); }
         finally
         {
@@ -86,7 +86,7 @@ public partial class MainWindow
             await ReleaseUpdates.DownloadAsync(latest, save.FileName);
             Toast(T("Atualização descarregada e verificada."));
         }
-        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.IO.IOException or UnauthorizedAccessException)
+        catch (Exception exception) when (exception is HttpRequestException or TaskCanceledException or System.IO.IOException or System.IO.InvalidDataException or UnauthorizedAccessException)
         { updateError = ErrorText(exception); }
         finally { downloading = false; RenderUpdates(); }
     }

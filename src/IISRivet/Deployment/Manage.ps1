@@ -77,7 +77,7 @@ switch ($request.Operation) {
             $definition.Principal.UserId = 'S-1-5-18'
             $definition.Principal.LogonType = 5
             $trigger = $definition.Triggers.Create(1)
-            $trigger.StartBoundary = [DateTime]::Now.AddMinutes([int]$plan.Minutes).ToString("yyyy-MM-dd'T'HH:mm:ss")
+            $trigger.StartBoundary = [DateTime]::Now.AddMinutes([int]$plan.Minutes).ToString("yyyy-MM-dd'T'HH:mm:ss", [Globalization.CultureInfo]::InvariantCulture)
             $trigger.Repetition.Interval = [Xml.XmlConvert]::ToString([TimeSpan]::FromMinutes($plan.Minutes))
             $trigger.Enabled = [bool]$plan.Automatic
             $action = $definition.Actions.Create(0)
@@ -128,7 +128,9 @@ switch ($request.Operation) {
             if ($null -eq $config -or $config.Site -cne $request.Name) { throw 'Set up Automatic deploy first.' }
             $task = Get-DeployTask (Open-DeployTasks $false).Folder $id
             if ($null -eq $task) { throw 'The deployment task is missing. Save the settings again.' }
-            if ($task.State -in 2, 4 -or [IO.File]::Exists($commandPath)) { throw 'A deployment is already running for this site.' }
+            if ($task.State -in 2, 4) { throw 'A deployment is already running for this site.' }
+            # Not queued nor running, and the lock is ours: a command left by a worker that failed early is stale.
+            if ([IO.File]::Exists($commandPath)) { [IO.File]::Delete($commandPath) }
             $state = Read-DeployJson $statePath
             if ($request.Operation -eq 'Rollback' -and !$state.PreviousPath) { throw 'There is no previous deployment to restore.' }
             Write-DeployFile $commandPath $request.Operation

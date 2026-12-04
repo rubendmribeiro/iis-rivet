@@ -167,6 +167,8 @@ internal static class Lang
         Usar token de variável de máquina|Usar token de una variable del equipo|Utiliser un jeton d’une variable machine|Token aus Systemvariable verwenden|Usa token da variabile di sistema
         Cabeçalho HTTP|Encabezado HTTP|En-tête HTTP|HTTP-Header|Intestazione HTTP
         Variável de ambiente de máquina|Variable de entorno del equipo|Variable d’environnement machine|Systemumgebungsvariable|Variabile d’ambiente di sistema
+        Gerar um token novo ao guardar|Generar un token nuevo al guardar|Générer un nouveau jeton à l’enregistrement|Beim Speichern neues Token erzeugen|Genera un nuovo token al salvataggio
+        Copiar para a variável do pool (opcional)|Copiar a la variable del grupo (opcional)|Copier dans la variable du pool (facultatif)|In Pool-Variable kopieren (optional)|Copia nella variabile del pool (facoltativo)
         Altere a aplicação raiz deste site.|Modifique la aplicación raíz del sitio.|Modifiez l’application racine du site.|Stammanwendung der Website bearbeiten.|Modifica l’applicazione radice del sito.
         Nome do site|Nombre del sitio|Nom du site|Name der Website|Nome del sito
         Criar pool dedicado com o nome do site|Crear grupo dedicado con el nombre del sitio|Créer un pool dédié au nom du site|Eigenen Pool mit Website-Namen erstellen|Crea un pool dedicato con il nome del sito
@@ -480,6 +482,8 @@ internal static class Lang
         Usar token de variável de máquina|Use a token from a machine variable
         Cabeçalho HTTP|HTTP header
         Variável de ambiente de máquina|Machine environment variable
+        Gerar um token novo ao guardar|Generate a new token on save
+        Copiar para a variável do pool (opcional)|Copy to the pool variable (optional)
         Escolha a pasta, o application pool e o primeiro binding HTTP.|Choose the folder, application pool and first HTTP binding.
         Altere a aplicação raiz deste site.|Edit this site's root application.
         Nome do site|Site name

@@ -116,6 +116,8 @@ internal sealed class FormWindow : Window
         PreviewKeyDown += (_, key) =>
         {
             if (key.Key != Key.Escape) return;
+            // An open dropdown closes itself; the form stays open.
+            if (HasOpenDropDown(this)) return;
             key.Handled = true;
             Dismiss(false);
         };
@@ -299,6 +301,10 @@ internal sealed class FormWindow : Window
             footer.IsEnabled = leadingFooter.IsEnabled = true;
         }
     }
+
+    private static bool HasOpenDropDown(DependencyObject parent) =>
+        parent is ComboBox { IsDropDownOpen: true } ||
+        LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>().Any(HasOpenDropDown);
 
     public static bool Confirm(Window owner, string title, string detail, string? confirmLabel = null)
     {

@@ -123,7 +123,7 @@ internal sealed class RemoteIisService(RemoteIisProfile profile, CancellationTok
             try
             {
                 using var publicCertificate = X509CertificateLoader.LoadCertificate(match.PublicCertificate);
-                return IisService.CheckCertificate(publicCertificate, url);
+                return IisService.CheckCertificate(publicCertificate, binding.Host.Length == 0 ? null : url);
             }
             catch (Exception error) when (error is CryptographicException or ArgumentException) { return TlsState.Unknown; }
         }

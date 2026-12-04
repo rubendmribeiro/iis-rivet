@@ -88,12 +88,10 @@ internal sealed class TaskSchedulerService : IJobService
             definition.Triggers.Clear();
             ConfigureTrigger(definition, input);
         }
-        if (previous is null || previous.Http != input.Http)
-        {
-            dynamic action = edit ? definition.Actions[1] : definition.Actions.Create(0);
-            action.Path = PowerShellPath;
-            action.Arguments = HttpJobCommand.Arguments(input.Http);
-        }
+        // Always rewritten, so tasks saved by older versions get the current arguments.
+        dynamic action = edit ? definition.Actions[1] : definition.Actions.Create(0);
+        action.Path = PowerShellPath;
+        action.Arguments = HttpJobCommand.Arguments(input.Http);
         folder.RegisterTaskDefinition(input.Key, definition, edit ? 4 : 2, user, null, logon, null);
     }
 
@@ -149,6 +147,9 @@ internal sealed class TaskSchedulerService : IJobService
         }
     }
 
+    public void SetMachineVariable(string name, string value) =>
+        Environment.SetEnvironmentVariable(HttpJobCommand.MachineVariable(name), value, EnvironmentVariableTarget.Machine);
+
     private static dynamic Connect()
     {
         dynamic service = Activator.CreateInstance(Type.GetTypeFromProgID("Schedule.Service", true)!)!;
@@ -193,7 +194,7 @@ internal sealed class TaskSchedulerService : IJobService
         var file = (string)action.Path;
         var arguments = (string?)action.Arguments ?? "";
         var isPowerShell = string.Equals(file, PowerShellPath, StringComparison.OrdinalIgnoreCase);
-        if (!isPowerShell || arguments != HttpJobCommand.Arguments(http.Request))
+        if (!isPowerShell || !HttpJobCommand.Matches(http.Request, arguments))
             return null;
         var logon = (int)definition.Principal.LogonType;
         var root = XDocument.Parse(xml).Root!;

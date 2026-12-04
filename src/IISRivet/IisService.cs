@@ -208,7 +208,8 @@ internal sealed class IisService(Func<ServerManager>? openConfiguration = null) 
             {
                 var certificate = certificates.OfType<X509Certificate2>().FirstOrDefault(candidate =>
                     string.Equals(candidate.Thumbprint, Convert.ToHexString(identity.Hash), StringComparison.OrdinalIgnoreCase));
-                return certificate is null || !certificate.HasPrivateKey ? TlsState.Invalid : CheckCertificate(certificate, url);
+                return certificate is null || !certificate.HasPrivateKey ? TlsState.Invalid
+                    : CheckCertificate(certificate, binding.Host.Length == 0 ? null : url);
             }
             finally { foreach (var certificate in certificates) certificate.Dispose(); }
         }
@@ -218,9 +219,10 @@ internal sealed class IisService(Func<ServerManager>? openConfiguration = null) 
         }
     }
 
-    internal static TlsState CheckCertificate(X509Certificate2 certificate, Uri url)
+    // Without a host name (IP or * bindings without SNI) any name is served, so only the chain and EKU are checked.
+    internal static TlsState CheckCertificate(X509Certificate2 certificate, Uri? url)
     {
-        if (!certificate.MatchesHostname(url.IdnHost.Trim('[', ']'), allowCommonName: false))
+        if (url is not null && !certificate.MatchesHostname(url.IdnHost.Trim('[', ']'), allowCommonName: false))
             return TlsState.Invalid;
         using var chain = new X509Chain(useMachineContext: true);
         chain.ChainPolicy.DisableCertificateDownloads = true;

@@ -239,6 +239,8 @@ internal sealed class DemoService(bool noIis = false) : IIisService, IJobService
         }
     }
 
+    public void SetMachineVariable(string name, string value) => HttpJobCommand.MachineVariable(name);
+
     private void CheckBinding(long? id, BindingInfo? previous, BindingInfo input)
     {
         if (sites.Any(site => site.Bindings.Any(binding => (site.Id != id || binding != previous)

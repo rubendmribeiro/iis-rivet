@@ -33,6 +33,14 @@ internal static partial class HttpJobCommand
         return request with { Url = uri.AbsoluteUri, Header = header, EnvironmentVariable = variable };
     }
 
+    public static string MachineVariable(string name)
+    {
+        name = name.Trim();
+        if (name.Length > 100 || !VariableName().IsMatch(name))
+            throw new InvalidOperationException("Indique um cabeçalho HTTP e o nome da variável de ambiente de máquina.");
+        return name;
+    }
+
     public static string Describe(JobInput input) => Prefix + JsonSerializer.Serialize(new HttpJobRegistration(input.Name, input.Http!));
 
     public static HttpJobRegistration? ReadRegistration(string? value)
@@ -49,13 +57,33 @@ internal static partial class HttpJobCommand
         catch (Exception error) when (error is JsonException or InvalidOperationException) { return null; }
     }
 
-    public static string Arguments(HttpJob request)
+    // HTTPS requests to the server itself (localhost, 127.0.0.0/8, ::1) accept the IIS certificate: it usually names
+    // the public site rather than localhost, and the request never leaves the machine. Other URLs keep full validation.
+    public static bool TrustsLocalCertificate(HttpJob request) =>
+        Uri.TryCreate(request.Url, UriKind.Absolute, out var uri) && uri.Scheme == "https" && uri.IsLoopback;
+
+    // Tasks created by 0.5.0 and earlier have the legacy arguments; they stay editable and are rewritten on save.
+    public static bool Matches(HttpJob request, string? arguments) =>
+        arguments == Arguments(request) || arguments == Arguments(request, legacy: true);
+
+    public static string NewToken() => Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32))
+        .TrimEnd('=').Replace('+', '-').Replace('/', '_');
+
+    public static string Arguments(HttpJob request) => Arguments(request, legacy: false);
+
+    private static string Arguments(HttpJob request, bool legacy)
     {
         var token = request.Header.Length == 0 ? "" :
             "$token = [Environment]::GetEnvironmentVariable(" + Literal(request.EnvironmentVariable) + ", 'Machine');" +
             "if ([string]::IsNullOrWhiteSpace($token) -or $token.Contains([char]13) -or $token.Contains([char]10)) { exit 2 };" +
             "$p.Headers = @{ " + Literal(request.Header) + " = $token };";
-        var script = "$ErrorActionPreference = 'Stop';try {" +
+        var trust = legacy || !TrustsLocalCertificate(request) ? "" :
+            "Add-Type -TypeDefinition 'public static class IISRivetLoopback { public static bool Accept(object s, " +
+            "System.Security.Cryptography.X509Certificates.X509Certificate c, System.Security.Cryptography.X509Certificates.X509Chain h, " +
+            "System.Net.Security.SslPolicyErrors e) { return true; } }';" +
+            "[Net.ServicePointManager]::ServerCertificateValidationCallback = [Delegate]::CreateDelegate(" +
+            "[Net.Security.RemoteCertificateValidationCallback], [IISRivetLoopback].GetMethod('Accept'));";
+        var script = "$ErrorActionPreference = 'Stop';try {" + trust +
             "$p = @{ Uri = " + Literal(request.Url) + "; Method = '" + request.Method +
             "'; UseBasicParsing = $true; TimeoutSec = 240; MaximumRedirection = 0 };" +
             token + "$response = Invoke-WebRequest @p;" +
@@ -64,5 +92,9 @@ internal static partial class HttpJobCommand
         return "-NoProfile -NonInteractive -EncodedCommand " + Convert.ToBase64String(Encoding.Unicode.GetBytes(script));
     }
 
-    private static string Literal(string value) => "'" + value.Replace("'", "''", StringComparison.Ordinal) + "'";
+    // PowerShell also closes single-quoted strings on U+2018 to U+201B, which an IDN host can keep.
+    private static string Literal(string value) => "'" + SingleQuotes().Replace(value, "$0$0") + "'";
+
+    [GeneratedRegex("['‘-‛]")]
+    private static partial Regex SingleQuotes();
 }

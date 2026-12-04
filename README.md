@@ -6,7 +6,7 @@ A Windows desktop app for managing local and remote IIS servers.
 
 - Manage sites, HTTP and HTTPS bindings, and application pools.
 - Edit and copy environment variables between sites. Recycle pools manually or on a schedule.
-- Schedule GET and POST requests per site through Windows Task Scheduler.
+- Schedule GET and POST requests per site through Windows Task Scheduler. A request can send a token from a machine environment variable in an HTTP header; the app can generate that token and copy it to a variable of the site's application pool. HTTPS requests to the server itself (`localhost`, `127.0.0.1`, `::1`) accept the IIS certificate, since it usually names the public site; other URLs keep full certificate validation. Redirects are not followed.
 - Inspect recent W3C request logs and IIS events by site or application pool.
 - Manage existing remote sites and pools over WinRM, including bindings, variables, recycling, HTTP jobs, and logs.
 

@@ -68,6 +68,14 @@ internal static partial class RemoteIis
                             ConvertTo-Json -InputObject $data -Depth 5 -Compress
                             return
                         }
+                        if ($request.Operation -eq 'SetMachineVariable') {
+                            if ([string]$request.Name -cnotmatch '^[A-Za-z_][A-Za-z0-9_]{0,99}$') { throw 'Invalid variable name.' }
+                            $value = [string]$request.Input.Value
+                            if ([string]::IsNullOrWhiteSpace($value) -or $value.IndexOfAny([char[]](0, 10, 13)) -ge 0) { throw 'Invalid variable value.' }
+                            [Environment]::SetEnvironmentVariable([string]$request.Name, $value, 'Machine')
+                            'true'
+                            return
+                        }
                         if ($request.Name -notmatch '^HTTP-[1-9]\d*-[0-9a-f]{32}$') { throw 'Invalid HTTP task key.' }
                         if ($request.Operation -eq 'Save') {
                             $job = $request.Input.Job

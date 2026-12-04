@@ -48,6 +48,11 @@ internal sealed class RemoteJobService(RemoteIisService iis) : IJobService
     public void Execute(string name, JobOperation operation) =>
         iis.Request<bool>(operation.ToString(), Rules.Name(name), script: RemoteIis.TaskScript);
 
+    // The value travels in the request on standard input, never on a command line.
+    public void SetMachineVariable(string name, string value) =>
+        iis.Request<bool>("SetMachineVariable", HttpJobCommand.MachineVariable(name), input: new { Value = value },
+            script: RemoteIis.TaskScript);
+
     private static JobInput? ReadInput(TaskInfo task, HttpJobRegistration job)
     {
         if (!task.Managed || !DateTime.TryParse(task.Start, CultureInfo.InvariantCulture, DateTimeStyles.None, out var start))
@@ -76,7 +81,7 @@ internal sealed class RemoteJobService(RemoteIisService iis) : IJobService
         var definition = System.Xml.Linq.XElement.Parse(task.Xml);
         var ns = definition.Name.Namespace;
         var action = definition.Element(ns + "Actions")?.Element(ns + "Exec");
-        if ((string?)action?.Element(ns + "Arguments") != HttpJobCommand.Arguments(job.Request)) return null;
+        if (!HttpJobCommand.Matches(job.Request, (string?)action?.Element(ns + "Arguments"))) return null;
         var user = (string?)definition.Element(ns + "Principals")?.Element(ns + "Principal")?.Element(ns + "UserId") ?? "";
         var account = user.Equals("S-1-5-19", StringComparison.OrdinalIgnoreCase) ||
             user.Equals("LocalService", StringComparison.OrdinalIgnoreCase) ||

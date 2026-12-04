@@ -291,7 +291,7 @@ internal sealed partial class ResourceWindow
         if (hasSite)
         {
             AddTab(Section.Cron, "Cron", "clock");
-            AddTab(Section.Deployment, "Automatic deploy", "arrow-up-tray");
+            AddTab(Section.Deployment, "Publicação automática", "arrow-up-tray");
         }
         else AddTab(Section.Sites, "Sites", "globe-alt");
         tabs.SelectedIndex = 0;
@@ -482,7 +482,7 @@ internal sealed partial class ResourceWindow
         }));
         var add = Icon("Novo cron", "plus", async () =>
         {
-            if (Editors.HttpJob(form, scheduler!, site, null)) await Refresh(inventory: false);
+            if (Editors.HttpJob(form, scheduler!, iis, site, null)) await Refresh(inventory: false);
         });
         add.IsEnabled = error is null;
         toolbar.Children.Add(add);
@@ -500,7 +500,7 @@ internal sealed partial class ResourceWindow
                 await Change(() => scheduler!.Execute(job.Key, job.Enabled ? JobOperation.Disable : JobOperation.Enable))));
             var edit = Icon("Editar cron", "pencil", async () =>
             {
-                if (Editors.HttpJob(form, scheduler!, site, job)) await Refresh(inventory: false);
+                if (Editors.HttpJob(form, scheduler!, iis, site, job)) await Refresh(inventory: false);
             });
             edit.IsEnabled = job.Input is not null;
             controls.Children.Add(edit);

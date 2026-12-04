@@ -188,7 +188,7 @@ internal static class Editors
         return form.ShowDialog() == true;
     }
 
-    public static bool HttpJob(Window owner, IJobService scheduler, SiteInfo site, JobInfo? job)
+    public static bool HttpJob(Window owner, IJobService scheduler, IIisConfiguration iis, SiteInfo site, JobInfo? job)
     {
         var input = job?.Input;
         var form = new FormWindow(owner, input is null ? "Novo cron" : "Editar cron", site.Name);
@@ -208,6 +208,8 @@ internal static class Editors
         var authentication = form.Check("Usar token de variável de máquina", input?.Http?.Header.Length > 0);
         var header = form.TextField("Cabeçalho HTTP", input?.Http?.Header ?? "");
         var variable = form.TextField("Variável de ambiente de máquina", input?.Http?.EnvironmentVariable ?? "");
+        var generate = form.Check("Gerar um token novo ao guardar", false);
+        var poolVariable = form.TextField("Copiar para a variável do pool (opcional)", "");
 
         void FrequencyChanged()
         {
@@ -220,11 +222,16 @@ internal static class Editors
         {
             var visible = authentication.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
             ((FrameworkElement)header.Parent).Visibility = ((FrameworkElement)variable.Parent).Visibility = visible;
+            generate.Visibility = visible;
+            ((FrameworkElement)poolVariable.Parent).Visibility = authentication.IsChecked == true && generate.IsChecked == true
+                ? Visibility.Visible : Visibility.Collapsed;
         }
 
         frequency.SelectionChanged += (_, _) => FrequencyChanged();
         authentication.Checked += (_, _) => AuthenticationChanged();
         authentication.Unchecked += (_, _) => AuthenticationChanged();
+        generate.Checked += (_, _) => AuthenticationChanged();
+        generate.Unchecked += (_, _) => AuthenticationChanged();
         FrequencyChanged();
         AuthenticationChanged();
 
@@ -243,7 +250,27 @@ internal static class Editors
             var specification = Rules.CheckJob(new JobInput(name.Text, request, mode,
                 mode == JobFrequency.Interval ? default : Rules.Clock(time.Text), days[day.SelectedIndex], interval,
                 (JobAccount)account.SelectedIndex, input?.TaskKey));
-            return () => scheduler.Save(specification, input is not null);
+            var renew = useToken && generate.IsChecked == true;
+            var copyTo = renew ? poolVariable.Text.Trim() : "";
+            if (copyTo.Length > 0)
+            {
+                Rules.Variable(copyTo, "-");
+                if (string.IsNullOrWhiteSpace(site.Pool)) throw new InvalidOperationException("Sem application pool associado.");
+            }
+            return () =>
+            {
+                // The task is saved first: if it fails, the current token stays in place. The pool is recycled so
+                // the application reads the new value straight away.
+                scheduler.Save(specification, input is not null);
+                if (!renew) return;
+                var secret = HttpJobCommand.NewToken();
+                scheduler.SetMachineVariable(specification.Http.EnvironmentVariable, secret);
+                if (copyTo.Length == 0) return;
+                var current = iis.Variables(site.Pool)
+                    .FirstOrDefault(item => string.Equals(item.Name, copyTo, StringComparison.OrdinalIgnoreCase));
+                iis.SaveVariable(site.Pool, current, new VariableInfo(current?.Name ?? copyTo, secret));
+                iis.RecyclePool(site.Pool, skipInactive: true);
+            };
         });
         return form.ShowDialog() == true;
     }

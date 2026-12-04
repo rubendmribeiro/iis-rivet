@@ -96,6 +96,7 @@ internal interface IJobService
     IReadOnlyList<JobInfo> List();
     void Save(JobInput input, bool edit);
     void Execute(string name, JobOperation operation);
+    void SetMachineVariable(string name, string value);
 }
 
 internal static class Rules
